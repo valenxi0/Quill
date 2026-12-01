@@ -22,6 +22,10 @@ The shortcut can also be a mouse side button, or Right Ctrl or Right Alt pressed
 
 Quill runs in the system tray. Settings has seven pages: Home for your week and transcript history, Dictation for the shortcut and engine, Cleanup for the style and how text lands in each app, Vocabulary, Sketch, Privacy, and General for startup, updates, and launchers.
 
+Under General, then Appearance, choose how the recording pill shows your voice: Bars, Waveform, Dots, or Glow.
+
+![Recording pill choices](docs/screenshots/settings-pill.jpg)
+
 Press **Ctrl+Alt+S** to start a Sketch: talk while you mark up the screen, holding Shift and moving the pointer to draw. Press it again, and Quill pastes the screenshots and what you said at each one into the app you started in. It's made for showing an AI agent what you mean. The idea comes from [Scrawl](https://github.com/kitlangton/scrawl) by Kit Langton.
 
 ![Quill Sketch](docs/screenshots/settings-sketch.jpg)
@@ -42,7 +46,7 @@ Add vocabulary for names and terms, or snippets for text you repeat. Choose All 
 
 ![Quill Vocabulary](docs/screenshots/settings-vocabulary.jpg)
 
-The screenshots are from one configured PC. The shortcut and microphone in them are that PC's settings. A new install uses Ctrl+Alt+M to dictate and Ctrl+Alt+S for Sketch.
+The screenshots are from one configured PC. The shortcut and microphone in them are that PC's settings, and Dots is the pill selected there. A new install uses Ctrl+Alt+M to dictate, Ctrl+Alt+S for Sketch, and the Bars pill.
 
 ## Privacy
 
