@@ -10,7 +10,7 @@ Offline voice dictation for Windows 10 and 11. Hold a shortcut, speak, and relea
 
 The installer supports 64-bit Windows and installs without an admin prompt. Models download during setup. After that, dictation works offline.
 
-![Quill Home page with sample activity data](docs/screenshots/settings-home.jpg)
+![Quill Home](docs/screenshots/settings-home.jpg)
 
 ## How to use Quill
 
@@ -18,9 +18,13 @@ Hold **Ctrl+Alt+M** to record, then release to paste. Toggle mode lets you press
 
 The shortcut can also be a mouse side button, or Right Ctrl or Right Alt pressed alone. A second shortcut, "Dictate without cleanup", pastes your words as spoken while keeping your vocabulary, snippets, and numbers.
 
+![Quill Dictation](docs/screenshots/settings-dictation.jpg)
+
 Quill runs in the system tray. Settings has seven pages: Home for your week and transcript history, Dictation for the shortcut and engine, Cleanup for the style and how text lands in each app, Vocabulary, Sketch, Privacy, and General for startup, updates, and launchers.
 
 Press **Ctrl+Alt+S** to start a Sketch: talk while you mark up the screen, holding Shift and moving the pointer to draw. Press it again, and Quill pastes the screenshots and what you said at each one into the app you started in. It's made for showing an AI agent what you mean. The idea comes from [Scrawl](https://github.com/kitlangton/scrawl) by Kit Langton.
+
+![Quill Sketch](docs/screenshots/settings-sketch.jpg)
 
 Turn on Live preview under Dictation to see the words Quill hears while you speak. Say "press enter" at the end of a dictation to send it, once that option is on. To paste the last transcript again, use the tray menu or `quill://paste-last`.
 
@@ -30,13 +34,15 @@ Quill uses a dark interface, including the window title bar, even when Windows u
 
 Parakeet + S1-mini is the default engine. S1-mini cleans English transcripts and can remove fillers, fix punctuation, and format spoken lists. Choose Verbatim, Casual, Polished, or Compose to control the result, and pick a different style for specific apps, such as Casual in Discord. Whisper Tiny, Base, Turbo, and Cohere Transcribe are also available.
 
+![Quill Cleanup](docs/screenshots/settings-cleanup.jpg)
+
 Quill fits each dictation to where it lands. In the middle of a sentence it starts lowercase and drops a full stop the sentence doesn't need. In terminals it writes spoken commands as commands and pastes long text in pieces, so Claude Code and Codex show it instead of a placeholder. Say an emoji name followed by "emoji", such as "thumbs up emoji", to type the emoji. A built-in voice activity detector skips silence before recognition.
 
 Add vocabulary for names and terms, or snippets for text you repeat. Choose All apps or a specific app in the entry editor. App entries override matching global entries, so "Rust" in your code editor can stay "rust" in chat. Quill suggests dictionary entries when you make the same correction twice in an app.
 
-![Quill Your voice page with sample vocabulary](docs/screenshots/settings-your-voice.jpg)
+![Quill Vocabulary](docs/screenshots/settings-vocabulary.jpg)
 
-Screenshots use sample data.
+The screenshots are from one configured PC. The shortcut and microphone in them are that PC's settings. A new install uses Ctrl+Alt+M to dictate and Ctrl+Alt+S for Sketch.
 
 ## Privacy
 
