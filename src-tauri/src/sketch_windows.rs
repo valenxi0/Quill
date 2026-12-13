@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
-use crate::platform::screen::{exclude_from_capture, Monitor};
+use crate::platform::screen::{self, exclude_from_capture, Monitor};
 use crate::sketch::{bar_rect, SketchView};
 
 pub const INK: &str = "sketch-ink";
@@ -170,4 +170,58 @@ pub fn hide(app: &AppHandle) {
             }
         }
     });
+}
+
+#[test]
+#[ignore = "requires an unlocked Windows desktop with DWM"]
+fn showing_sketch_restores_transparency() {
+    use windows::core::w;
+    use windows::Win32::Graphics::Dwm::DwmFlush;
+    use windows::Win32::Graphics::Gdi::UpdateWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, IsWindowVisible, SetWindowDisplayAffinity,
+        WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE, WINDOW_STYLE, WS_POPUP,
+    };
+
+    const SS_BLACKRECT: WINDOW_STYLE = WINDOW_STYLE(4);
+    const SS_WHITERECT: WINDOW_STYLE = WINDOW_STYLE(6);
+    let popup = |style| unsafe {
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            w!("STATIC"), None, WS_POPUP | style,
+            100, 100, 80, 80, None, None, None, None,
+        ).unwrap()
+    };
+    let area = Monitor { left: 140, top: 140, width: 1, height: 1, work: (0, 0, 1, 1), scale: 1.0 };
+    let sample = |h| unsafe {
+        assert!(IsWindowVisible(h).as_bool());
+        let _ = UpdateWindow(h);
+        DwmFlush().unwrap();
+        DwmFlush().unwrap();
+        screen::capture(&area).unwrap().rgba
+    };
+
+    // A fresh opaque popup has no DWM transparency, like a reused window after DWM restarts.
+    let background = popup(SS_WHITERECT);
+    let ink = popup(SS_BLACKRECT);
+    unsafe {
+        let _ = ShowWindow(background, SW_SHOWNOACTIVATE);
+        let desktop = sample(background);
+        let _ = ShowWindow(ink, SW_SHOWNOACTIVATE);
+        SetWindowDisplayAffinity(ink, WDA_MONITOR).unwrap();
+        let opaque = sample(ink);
+        let _ = ShowWindow(ink, SW_HIDE);
+        place(ink, (100, 100, 180, 180));
+        let mut affinity = 0;
+        let captured = sample(ink);
+        GetWindowDisplayAffinity(ink, &mut affinity).unwrap();
+        SetWindowDisplayAffinity(ink, WDA_NONE).unwrap();
+        let shown = sample(ink);
+        DestroyWindow(ink).unwrap();
+        DestroyWindow(background).unwrap();
+        assert_ne!(opaque, desktop, "the test window must cover the background first");
+        assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE.0, "Sketch must renew capture exclusion");
+        assert_eq!(captured, desktop, "the desktop must appear in Sketch screenshots");
+        assert_eq!(shown, desktop, "the desktop must show through Sketch");
+    }
 }
