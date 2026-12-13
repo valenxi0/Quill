@@ -65,6 +65,7 @@ pub fn own_hwnd(app: &AppHandle) -> Option<isize> {
 pub fn show(app: &AppHandle) {
     let Some(h) = hwnd(app) else { return };
     apply_styles(h);
+    crate::platform::screen::restore_transparency(h);
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let scale = window.scale_factor().unwrap_or(1.0);
     unsafe {

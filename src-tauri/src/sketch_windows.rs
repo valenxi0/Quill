@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
-use crate::platform::screen::{self, exclude_from_capture, Monitor};
+use crate::platform::screen::{self, Monitor};
 use crate::sketch::{bar_rect, SketchView};
 
 pub const INK: &str = "sketch-ink";
@@ -57,7 +57,6 @@ fn ensure(app: &AppHandle, label: &str, mode: &str) -> tauri::Result<()> {
         .build()?;
     let h = HWND(window.hwnd()?.0);
     no_activate(h);
-    exclude_from_capture(h.0 as isize);
     if label == INK {
         window.set_ignore_cursor_events(true)?;
     }
@@ -71,6 +70,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn place(h: HWND, (left, top, right, bottom): (i32, i32, i32, i32)) {
+    screen::restore_transparency(h);
+    screen::renew_capture_exclusion(h);
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), left, top, right - left, bottom - top, SWP_NOACTIVATE);
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
@@ -108,7 +109,7 @@ fn bar_spot(m: &Monitor) -> (i32, i32, i32, i32) {
 /// rest of the time it shows in the user's own screenshots and recordings.
 fn pill_capturable(app: &AppHandle, capturable: bool) {
     if let Some(h) = crate::overlay::own_hwnd(app) {
-        crate::platform::screen::set_capturable(h, capturable);
+        screen::set_capturable(HWND(h as *mut _), capturable);
     }
 }
 

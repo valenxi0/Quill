@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetWindowDisplayAffinity,
+    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
     WindowFromPoint, GA_ROOT, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 
@@ -115,8 +115,7 @@ impl Drop for Canvas {
     }
 }
 
-/// The whole monitor as it is now. Windows marked with
-/// `exclude_from_capture` are left out.
+/// The whole monitor without windows excluded from capture.
 pub fn capture(m: &Monitor) -> Option<Image> {
     let canvas = Canvas::new(m.width, m.height)?;
     unsafe {
@@ -147,16 +146,47 @@ pub fn grid(m: &Monitor) -> Option<Vec<f32>> {
     Some(grid_bgra(canvas.bgra(), W as usize, H as usize, W as usize * 4))
 }
 
-/// Keep a window out of screenshots and screen recordings (Windows 10 2004
-/// and later), or let it back in. It still shows on the monitor.
-pub fn exclude_from_capture(hwnd: isize) {
+/// DWM loses per-window transparency on restart. Repeat tao's creation-time
+/// setup before showing a reused overlay, or transparent pixels turn black.
+pub fn restore_transparency(hwnd: HWND) {
+    use windows::Win32::Graphics::Dwm::{DwmEnableBlurBehindWindow, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND};
+    use windows::Win32::Graphics::Gdi::CreateRectRgn;
+
+    unsafe {
+        let region = CreateRectRgn(0, 0, -1, -1);
+        if region.is_invalid() {
+            log::warn!("Could not create the overlay transparency region");
+            return;
+        }
+        let blur = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: true.into(),
+            hRgnBlur: region,
+            ..Default::default()
+        };
+        let result = DwmEnableBlurBehindWindow(hwnd, &blur);
+        let _ = DeleteObject(region.into());
+        if let Err(e) = result {
+            log::warn!("Could not restore overlay transparency: {e}");
+        }
+    }
+}
+
+/// After a DWM restart Windows can still report exclusion while capturing
+/// a black rectangle. Clear the stale flag only while the overlay is hidden.
+pub fn renew_capture_exclusion(hwnd: HWND) {
+    if unsafe { !IsWindowVisible(hwnd).as_bool() } {
+        set_capturable(hwnd, true);
+    }
     set_capturable(hwnd, false);
 }
 
-pub fn set_capturable(hwnd: isize, capturable: bool) {
+pub fn set_capturable(hwnd: HWND, capturable: bool) {
     let affinity = if capturable { WDA_NONE } else { WDA_EXCLUDEFROMCAPTURE };
     unsafe {
-        let _ = SetWindowDisplayAffinity(HWND(hwnd as *mut _), affinity);
+        if let Err(e) = SetWindowDisplayAffinity(hwnd, affinity) {
+            log::warn!("Could not set overlay capture affinity: {e}");
+        }
     }
 }
 
