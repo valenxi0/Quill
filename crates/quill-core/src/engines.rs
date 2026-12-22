@@ -75,7 +75,6 @@ pub struct EngineInfo {
     pub assets: &'static [AssetId],
     pub has_cleanup: bool,
     pub shows_language_picker: bool,
-    #[serde(skip)]
     pub english_only: bool,
 }
 
@@ -99,7 +98,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         title: "Cohere Transcribe",
         badge: "Experimental · Slow",
         badge_accent: false,
-        summary: "Experimental. Strong on German, French, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese, but takes several seconds per dictation on this PC. Pick your language below; Whisper Turbo is the faster multilingual choice.",
+        summary: "Experimental. Strong on German, French, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese, but takes several seconds per dictation on this PC. Pick your language on the Dictation page; Whisper Turbo is the faster multilingual choice.",
         language_note: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.",
         recognizer: Recognizer::Cohere,
         assets: &[AssetId::CohereTranscribe],

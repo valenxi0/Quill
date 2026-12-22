@@ -1,49 +1,64 @@
 // Browser-only preview of the UI with a fake backend (`npm run dev`, then open
 // http://localhost:1420). Never loaded inside the Tauri app.
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
-import type { InputDevice, Insights, KnownApp, Microphones, PillStyle, SavedDevice, Settings, UiState } from "./api";
+import type { InputDevice, Insights, KnownApp, Microphones, PillStyle, SavedDevice, Settings, UiState, VoiceDictation } from "./api";
 import pkg from "../../package.json";
 
-const shortcuts = new URLSearchParams(location.search).has("shortcuts");
+const params = new URLSearchParams(location.search);
+const shortcuts = params.has("shortcuts");
+
+/** As a new install has them; see `VoiceDictation::default` in quill-core. */
+const defaults: VoiceDictation = {
+  engine: "parakeetS1",
+  activationMode: "pushToTalk",
+  hotkey: { vk: 0x4d, modifiers: 3 },
+  rawHotkey: null,
+  cleanupLevel: "full",
+  formalRegister: false,
+  layoutCues: true,
+  language: "auto",
+  writesNumbers: true,
+  adaptsToApp: true,
+  learnsCorrections: true,
+  historyEnabled: false,
+  insightsEnabled: true,
+  vocabulary: [],
+  appStyles: [],
+  fitsToCursor: true,
+  spokenEnter: false,
+  splitsTerminalPastes: true,
+  livePreview: false,
+  inputDevice: null,
+  avoidBluetoothMic: true,
+  otherAudio: "nothing",
+  lowerToPercent: 20,
+  vocabularyBoost: false,
+  restoreClipboard: false,
+  historyRetention: "week",
+  pillStyle: "bars",
+};
 
 const settings: Settings = {
   enabled: true,
   launchAtLogin: true,
-  historyExpanded: true,
-  onboarded: new URLSearchParams(location.search).has("onboarded"),
+  onboarded: params.has("onboarded"),
   voiceDictation: {
-    engine: "parakeetS1",
-    activationMode: shortcuts ? "holdOrLock" : "pushToTalk",
-    hotkey: shortcuts ? { vk: 0xa5, modifiers: 0 } : { vk: 0x4d, modifiers: 3 },
-    rawHotkey: shortcuts ? { vk: 0x05, modifiers: 0 } : null,
-    cleanupLevel: "full",
-    formalRegister: false,
-    layoutCues: true,
-    language: "auto",
-    writesNumbers: true,
-    adaptsToApp: true,
-    learnsCorrections: true,
-    historyEnabled: true,
-    insightsEnabled: true,
+    ...defaults,
+    ...(shortcuts && { activationMode: "holdOrLock", hotkey: { vk: 0xa5, modifiers: 0 }, rawHotkey: { vk: 0x05, modifiers: 0 } }),
+    // ?off previews Home without history or insights.
+    historyEnabled: !params.has("off"),
+    insightsEnabled: !params.has("off"),
     vocabulary: [
       { id: "a", phrase: "mac island", replacement: "Nano", kind: "vocabulary", isEnabled: true },
       { id: "b", phrase: "my sign off", replacement: "Best,\nAlex", kind: "snippet", isEnabled: true },
+      { id: "c", phrase: "cube cuddle", replacement: "kubectl", kind: "vocabulary", isEnabled: true, appExe: "code.exe" },
     ],
     appStyles: [{ appExe: "discord.exe", level: "light" }],
-    fitsToCursor: true,
-    spokenEnter: false,
-    splitsTerminalPastes: true,
-    livePreview: false,
-    inputDevice: new URLSearchParams(location.search).has("missingmic") ? { id: "{0.0.1.00000000}.{gone}", name: "Yeti Nano" } : null,
-    avoidBluetoothMic: true,
-    otherAudio: "nothing",
-    lowerToPercent: 20,
-    vocabularyBoost: false,
-    restoreClipboard: false,
-    historyRetention: "week",
+    inputDevice: params.has("missingmic") ? { id: "{0.0.1.00000000}.{gone}", name: "Yeti Nano" } : null,
+    otherAudio: "lower",
     // ?pill=dots previews another pill style.
-    pillStyle: (new URLSearchParams(location.search).get("pill") as PillStyle | null) ?? "bars",
+    pillStyle: (params.get("pill") as PillStyle | null) ?? "bars",
   },
   sketch: { enabled: true, hotkey: { vk: 0x53, modifiers: 3 }, drawKey: "shift" },
 };
@@ -54,13 +69,14 @@ const asset = (id: string, title: string, size: number, state: unknown) => ({
 
 const state: UiState = {
   settings,
+  defaults,
   status: { kind: "ready", dot: "green", title: "Ready · Ctrl+Alt+M", detail: "Hold the shortcut while you speak. Release to finish.", hotkeyProblem: null, engineLoaded: true, engineLoading: false, warmError: null, hotwordsUnavailable: false },
   engines: [
-    { id: "parakeetS1", title: "Parakeet + S1-mini", badge: "Best quality · Heaviest", badgeAccent: true, summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.", languageNote: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.", recognizer: "parakeet", hasCleanup: true, showsLanguagePicker: false, supported: true, ready: true, busy: false, hasData: true, updateAvailable: false,
+    { id: "parakeetS1", title: "Parakeet + S1-mini", badge: "Best quality · Heaviest", badgeAccent: true, summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.", languageNote: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.", recognizer: "parakeet", hasCleanup: true, showsLanguagePicker: false, supported: true, ready: true, busy: false, hasData: true, englishOnly: false, updateAvailable: false,
       assets: [asset("parakeetTdt06bV3", "Parakeet TDT 0.6B v3", 670478772, { state: "downloaded" }), asset("s1Mini", "S1-mini", 484232348, { state: "downloaded" })] },
-    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", badgeAccent: false, summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: true, hasData: true, updateAvailable: false,
+    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", badgeAccent: false, summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: true, hasData: true, englishOnly: false, updateAvailable: false,
       assets: [asset("cohereTranscribe", "Cohere Transcribe 03-2026", 2888151330, { state: "downloading", fraction: 0.42, bytes: 1213023558, total: 2888151330 })] },
-    { id: "whisperTiny", title: "Whisper Tiny", badge: "Fastest · Lightest", badgeAccent: false, summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.", languageNote: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.", recognizer: "whisper", hasCleanup: false, showsLanguagePicker: false, supported: true, ready: false, busy: false, hasData: false, updateAvailable: false,
+    { id: "whisperTiny", title: "Whisper Tiny", badge: "Fastest · Lightest", badgeAccent: false, summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.", languageNote: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.", recognizer: "whisper", hasCleanup: false, showsLanguagePicker: false, supported: true, ready: false, busy: false, hasData: false, englishOnly: true, updateAvailable: false,
       assets: [asset("whisperTinyEnglish", "Whisper tiny.en", 77704715, { state: "failed", message: "ggml-tiny.en.bin did not match its pinned checksum. Retry, or report the mismatch." })] },
   ] as UiState["engines"],
   languages: [["en", "English"], ["de", "German"], ["fr", "French"]],
@@ -87,7 +103,7 @@ const state: UiState = {
   dictation: { phase: "idle", outcome: null, errorTitle: null, errorDetail: null, context: "general" },
   version: pkg.version,
   // ?update previews the banner with notes as GitHub sends them.
-  update: new URLSearchParams(location.search).has("update")
+  update: params.has("update")
     ? { version: "0.4.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.4.0/Quill-Setup.exe)" }
     : null,
   updating: false,
@@ -98,7 +114,7 @@ const mics: InputDevice[] = [
   { id: "{0.0.1.00000000}.{457aaca4}", name: "Microphone (Scarlett Solo USB)", bluetooth: false, isMic: true },
   { id: "{0.0.1.00000000}.{9c1e22b0}", name: "Headset (WH-1000XM5 Hands-Free)", bluetooth: true, isMic: true },
 ];
-const defaultMic = new URLSearchParams(location.search).has("btdefault") ? mics[1]! : mics[0]!;
+const defaultMic = params.has("btdefault") ? mics[1]! : mics[0]!;
 
 function microphones(saved: SavedDevice | null, avoid: boolean): Microphones {
   const found = saved && mics.find((m) => m.id === saved.id);
@@ -120,43 +136,57 @@ const insights: Insights = {
   currentStreak: 6, longestStreak: 11,
   heatmap: Array.from({ length: 105 }, (_, i) => {
     const d = new Date(monday); d.setDate(monday.getDate() + i);
-    return { date: iso(d), words: d > today ? 0 : Math.max(0, Math.round(Math.sin(i * 1.7) * 300)), future: d > today };
+    const daysAgo = (today.getTime() - d.getTime()) / 86_400_000;
+    const talked = daysAgo < 6 || Math.sin(i * 0.9) > -0.6;
+    return { date: iso(d), words: d > today || !talked ? 0 : 90 + Math.round(Math.abs(Math.sin(i * 1.7)) * 280), future: d > today };
   }),
   fillersRemoved: 214, dictionaryExpansions: 15, medianLatency: 0.42,
 };
 
-export async function installDevMock() {
-  let apps: KnownApp[] = [];
+/** Made-up use of common apps. Those open on this PC lend their icons. */
+const talkedIn: [exe: string, name: string, words: number][] = [
+  ["code.exe", "Visual Studio Code", 5200],
+  ["slack.exe", "Slack", 3100],
+  ["chrome.exe", "Google Chrome", 1400],
+  ["discord.exe", "Discord", 960],
+  ["notepad.exe", "Notepad", 300],
+];
+
+async function openAppIcons(): Promise<Map<string, string | null>> {
   try {
-    const response = await fetch("/__quill_preview_apps");
-    const data: unknown = await response.json();
-    if (Array.isArray(data)) {
-      apps = data.filter((item): item is KnownApp => item != null && typeof item === "object" &&
-        "exe" in item && typeof item.exe === "string" && "name" in item && typeof item.name === "string" &&
-        "icon" in item && (item.icon === null || typeof item.icon === "string"));
-    }
+    const apps = (await (await fetch("/__quill_preview_apps")).json()) as KnownApp[];
+    return new Map(apps.map((app) => [app.exe, app.icon ?? null]));
   } catch {
-    console.warn("Installed app icons are unavailable in this browser preview.");
+    console.warn("App icons are unavailable in this browser preview.");
+    return new Map();
   }
-  // Lead with apps people recognize; helper processes make odd sample rows.
-  const preferred = ["t3 code (nightly).exe", "chatgpt.exe", "brave.exe", "discord.exe", "claude.exe", "code.exe", "slack.exe", "notepad.exe"];
-  const rank = (exe: string) => {
-    const k = preferred.indexOf(exe.toLowerCase());
-    return k < 0 ? preferred.length : k;
-  };
-  apps = apps.filter((a) => !/\.|runtime|settings|host/i.test(a.name)).sort((a, b) => rank(a.exe) - rank(b.exe));
-  insights.apps = apps.map((app, index) => ({ ...app, words: [5200, 3100, 1400, 960, 300, 156][index] ?? 78 }));
+}
+
+export async function installDevMock() {
+  // ?wallpaper=bright puts white behind the glass instead of color.
+  const wallpaper = params.get("wallpaper");
+  if (wallpaper !== null) {
+    document.documentElement.style.background =
+      wallpaper === "bright" ? "#fff" : "radial-gradient(at 15% 20%, #ff8a3c, transparent 55%), radial-gradient(at 85% 75%, #17c3b2, transparent 55%), #3b4cc0";
+  }
+  const icons = await openAppIcons();
+  insights.apps = talkedIn.map(([exe, name, words]) => ({ exe, name, words, icon: icons.get(exe) ?? null }));
   const history = [
     { id: "1", text: "Can we move the meeting to Thursday afternoon instead?", raw: "Um, can we move the meeting to, uh, Thursday afternoon instead?", level: "full", context: "chat", engine: "parakeetS1", appName: "Slack", appExe: "slack.exe", secondsSpoken: 3.1, releaseToPasteMs: 410, createdAt: new Date().toISOString() },
-    { id: "2", text: "git commit -m \"fix the build\"", raw: "git commit dash m quote fix the build quote", level: "full", context: "terminal", engine: "parakeetS1", appName: "Windows Terminal", appExe: "WindowsTerminal.exe", secondsSpoken: 2.2, releaseToPasteMs: 180, createdAt: new Date().toISOString() },
-    { id: "3", text: "Translate this into French: the meeting is moved to Monday.", raw: "Translate this into French: the meeting is moved to Monday.", level: "full", context: "general", engine: "parakeetS1", appName: "Notepad", appExe: "notepad.exe", secondsSpoken: 2.4, releaseToPasteMs: 260, createdAt: new Date().toISOString(), cleanupNote: "Kept your words: cleanup dropped words you said." },
+    { id: "2", text: "git commit -m \"fix the build\"", raw: "git commit dash m quote fix the build quote", level: "full", context: "terminal", engine: "parakeetS1", appName: "Windows Terminal", appExe: "WindowsTerminal.exe", secondsSpoken: 2.2, releaseToPasteMs: 180, createdAt: new Date(Date.now() - 11 * 60_000).toISOString() },
+    { id: "3", text: "Translate this into French: the meeting is moved to Monday.", raw: "Translate this into French: the meeting is moved to Monday.", level: "full", context: "general", engine: "parakeetS1", appName: "Notepad", appExe: "notepad.exe", secondsSpoken: 2.4, releaseToPasteMs: 260, createdAt: new Date(Date.now() - 44 * 60_000).toISOString(), cleanupNote: "Kept your words: cleanup dropped words you said." },
     ...Array.from({ length: 42 }, (_, i) => ({
       id: `f${i}`, text: `Note ${i + 1}: follow up on the release checklist.`, raw: `note ${i + 1} follow up on the release checklist`, level: "light", context: "general", engine: "parakeetS1",
       appName: i % 2 ? "Notepad" : "Outlook", appExe: i % 2 ? "notepad.exe" : "outlook.exe", secondsSpoken: 2, releaseToPasteMs: 220, createdAt: new Date(Date.now() - (i + 1) * 3 * 3600_000).toISOString(),
     })),
   ];
+  mockWindows("settings");
   mockIPC((cmd, args) => {
     switch (cmd) {
+      case "set_settings": {
+        state.settings = (args as { settings: Settings }).settings;
+        return null;
+      }
       case "get_microphones": {
         const a = args as { inputDevice: SavedDevice | null; avoidBluetooth: boolean };
         return microphones(a.inputDevice, a.avoidBluetooth);
@@ -176,9 +206,9 @@ export async function installDevMock() {
         return history.filter((e) => Date.now() - Date.parse(e.createdAt) >= days * 86_400_000).length;
       }
       // ?reduced previews Windows' "Animation effects" turned off.
-      case "animations_enabled": return !new URLSearchParams(location.search).has("reduced");
-      case "pill_style": return settings.voiceDictation.pillStyle;
-      case "gpu_fallback": return new URLSearchParams(location.search).has("gpucrash");
+      case "animations_enabled": return !params.has("reduced");
+      case "pill_style": return state.settings.voiceDictation.pillStyle;
+      case "gpu_fallback": return params.has("gpucrash");
       case "parse_vocabulary_list": return [];
       case "test_vocabulary_entry": return "";
       case "redo_history": return { text: "Could we move the meeting to Thursday afternoon?", cleanupNote: "Kept some of your words: cleanup dropped a \"not\"." };

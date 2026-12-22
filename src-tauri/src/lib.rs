@@ -12,6 +12,7 @@ mod models;
 mod overlay;
 pub mod paths;
 mod platform;
+mod settings_window;
 mod shell;
 mod sketch;
 mod sketch_store;
@@ -187,7 +188,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Leaving Settings while capturing a shortcut ends the capture, so
             // keys typed in other apps are never swallowed.
-            if window.label() == app::SETTINGS_LABEL {
+            if window.label() == settings_window::LABEL {
                 if matches!(event, tauri::WindowEvent::Destroyed | tauri::WindowEvent::Focused(false)) {
                     if let Some(q) = window.app_handle().try_state::<Arc<Quill>>() {
                         if q.capture_slot().is_some() {

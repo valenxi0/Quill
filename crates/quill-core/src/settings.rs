@@ -415,8 +415,6 @@ pub struct Settings {
     pub voice_dictation: VoiceDictation,
     pub sketch: SketchSettings,
     pub launch_at_login: bool,
-    /// UI state: whether the history card is expanded.
-    pub history_expanded: bool,
     /// The first-run setup (shortcut, mode, engine) is finished.
     pub onboarded: bool,
 }
@@ -463,7 +461,6 @@ impl Default for Settings {
             voice_dictation: VoiceDictation::default(),
             sketch: SketchSettings::default(),
             launch_at_login: true,
-            history_expanded: false,
             onboarded: false,
         }
     }

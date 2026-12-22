@@ -123,7 +123,6 @@ export interface Settings {
   voiceDictation: VoiceDictation;
   sketch: SketchSettings;
   launchAtLogin: boolean;
-  historyExpanded: boolean;
   onboarded: boolean;
 }
 
@@ -155,6 +154,7 @@ export interface EngineView {
   recognizer: "parakeet" | "whisper" | "cohere";
   hasCleanup: boolean;
   showsLanguagePicker: boolean;
+  englishOnly: boolean;
   supported: boolean;
   assets: AssetView[];
   ready: boolean;
@@ -205,6 +205,8 @@ export interface UpdateInfo {
 
 export interface UiState {
   settings: Settings;
+  /** Dictation settings as a new install has them. */
+  defaults: VoiceDictation;
   status: Status;
   engines: EngineView[];
   languages: [string, string][];

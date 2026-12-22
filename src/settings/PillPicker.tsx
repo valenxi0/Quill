@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Waveform } from "@phosphor-icons/react";
-import { api, type PillStyle } from "../lib/api";
+import { useEffect, useState } from "react";
+import { Check } from "@phosphor-icons/react";
+import type { PillStyle } from "../lib/api";
 import { DotScope } from "../overlay/dotScope/DotScope";
 import { demoLoudness } from "../overlay/dotScope/scope";
 import { METER_HISTORY, METERS, type MeterStyle } from "../overlay/meters";
 import { useDocumentVisible } from "../overlay/ticker";
 import type { Ctx } from "./App";
-import { Card, CardHeader, cx } from "./ui";
+import { isStill } from "./dither";
+import { Card, cx, radioKeys } from "./ui";
 
-const STYLES: { value: PillStyle; label: string }[] = [
+export const PILL_STYLES: { value: PillStyle; label: string }[] = [
   { value: "bars", label: "Bars" },
   { value: "waveform", label: "Waveform" },
   { value: "dots", label: "Dots" },
@@ -44,7 +45,7 @@ function useFakeLevels(running: boolean) {
   return levels;
 }
 
-/** As wide as the other cards' pills, so all four fit the narrowest Settings window. */
+/** As wide as the other pills. */
 const DOTS_PREVIEW_WIDTH = 88;
 
 const pickerStart = performance.now();
@@ -55,11 +56,7 @@ function demoVoice() {
 }
 
 function MiniPill({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="flex h-[40px] items-center rounded-full px-3" style={{ background: "rgba(10, 10, 10, 0.92)", border: "1px solid #ff453a" }}>
-      {children}
-    </span>
-  );
+  return <span className="flex h-9 items-center rounded-full border-[1.25px] border-danger bg-[#0a0a0a] px-[13px]">{children}</span>;
 }
 
 function Meter({ style, levels, reduced }: { style: MeterStyle; levels: number[]; reduced: boolean }) {
@@ -69,49 +66,32 @@ function Meter({ style, levels, reduced }: { style: MeterStyle; levels: number[]
 
 export function PillPicker({ ctx }: { ctx: Ctx }) {
   const value = ctx.state.settings.voiceDictation.pillStyle;
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    api.animationsEnabled().then((on) => setReduced(!on)).catch(() => {});
-  }, []);
   const visible = useDocumentVisible();
-  const levels = useFakeLevels(visible);
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-
+  const reduced = isStill();
+  const levels = useFakeLevels(visible && !reduced);
   const pick = (next: PillStyle) => {
     if (next !== value) ctx.saveVd({ pillStyle: next });
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const index = Math.max(0, STYLES.findIndex((s) => s.value === value));
-    const next = (index + step + STYLES.length) % STYLES.length;
-    pick(STYLES[next]!.value);
-    buttons.current[next]?.focus();
-  };
-
   return (
-    <Card>
-      <CardHeader icon={<Waveform size={19} />} title="Recording pill" detail="How the pill shows your voice while you record. Applies from the next recording." />
-      <div role="radiogroup" aria-label="Recording pill" className="mt-3 ml-8 grid grid-cols-4 gap-2" onKeyDown={onKeyDown}>
-        {STYLES.map((s, i) => {
+    <Card role="radiogroup" aria-label="Recording pill">
+      <div className="grid grid-cols-4" onKeyDown={radioKeys(PILL_STYLES.map((s) => s.value), value, pick)}>
+        {PILL_STYLES.map((s) => {
           const selected = s.value === value;
           return (
             <button
               key={s.value}
-              ref={(el) => {
-                buttons.current[i] = el;
-              }}
+              type="button"
+              data-row
               role="radio"
               aria-checked={selected}
               tabIndex={selected ? 0 : -1}
               onClick={() => pick(s.value)}
               className={cx(
-                "flex min-w-0 flex-col items-center gap-2 rounded-[8px] bg-fill px-1 pt-3 pb-2 transition-[box-shadow,background-color] duration-150 hover:bg-fill-strong",
-                selected ? "shadow-[0_0_0_2px_var(--accent)]" : "shadow-[0_0_0_1px_var(--card-border)]",
+                "relative isolate grid justify-items-center gap-[9px] overflow-hidden border-hairline pt-4 pb-3 font-medium outline-offset-[-2px] transition-[background-color] duration-[120ms] data-lit:bg-lit [&+&]:border-l",
+                !selected && "text-text-2",
               )}
             >
-              <span aria-hidden="true" className="flex h-[40px] items-center">
+              <span aria-hidden="true" className="flex h-10 items-center">
                 {s.value === "dots" ? (
                   <DotScope stage="recording" loudness={demoVoice} reduced={reduced} width={DOTS_PREVIEW_WIDTH} />
                 ) : (
@@ -120,7 +100,10 @@ export function PillPicker({ ctx }: { ctx: Ctx }) {
                   </MiniPill>
                 )}
               </span>
-              <span className={cx("text-[12.5px]", selected ? "font-semibold" : "text-text-2")}>{s.label}</span>
+              <span className="flex items-center gap-[5px]">
+                {selected && <Check size={14} className="text-glow" />}
+                {s.label}
+              </span>
             </button>
           );
         })}

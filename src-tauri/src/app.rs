@@ -9,10 +9,10 @@ use quill_core::corrections::CorrectionPair;
 use quill_core::engines::{cohere_auto_language, language_name, AssetId, EngineId, EngineInfo, ENGINES, LANGUAGES};
 use quill_core::errors::{MIC_DENIED_DETAIL, MIC_UNAVAILABLE_DETAIL};
 use quill_core::models::{asset, ModelState};
-use quill_core::settings::{Hotkey, Settings, ShortcutSlot, SketchSettings};
+use quill_core::settings::{Hotkey, Settings, ShortcutSlot, SketchSettings, VoiceDictation};
 use quill_core::state::{Input, Phase};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::controller::{Controller, DictationView, NotReady};
 use crate::engines::EngineHost;
@@ -22,7 +22,7 @@ use crate::platform::mouse::ButtonHook;
 use crate::overlay::{self, Prompt};
 use crate::shell::Shell;
 use crate::stores::Stores;
-use crate::{sketch_windows, tray};
+use crate::{settings_window, sketch_windows, tray};
 
 pub struct Quill {
     pub controller: Arc<Controller>,
@@ -38,24 +38,14 @@ pub struct Quill {
     pub updates: crate::updates::Updates,
 }
 
-pub const SETTINGS_LABEL: &str = "settings";
-
 pub fn open_settings(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+    if let Some(w) = app.get_webview_window(settings_window::LABEL) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return;
     }
-    let built = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App("index.html".into()))
-        .title("Quill")
-        .theme(Some(tauri::Theme::Dark))
-        .inner_size(900.0, 660.0)
-        .min_inner_size(740.0, 520.0)
-        .resizable(true)
-        .center()
-        .build();
-    if let Err(e) = built {
+    if let Err(e) = settings_window::build(app) {
         log::warn!("could not open Settings: {e}");
     }
 }
@@ -104,6 +94,8 @@ pub struct EngineView {
 #[serde(rename_all = "camelCase")]
 pub struct UiState {
     pub settings: Settings,
+    /// Dictation settings as a new install has them, so Settings can say what changed.
+    pub defaults: VoiceDictation,
     pub status: Status,
     pub engines: Vec<EngineView>,
     pub languages: Vec<(&'static str, &'static str)>,
@@ -187,7 +179,7 @@ impl Quill {
                 "unsupported",
                 "yellow",
                 format!("{} is not available in this build", info.title),
-                "Pick another engine below.".into(),
+                "Pick another speech model.".into(),
             ),
             Some(NotReady::ModelsMissing(assets)) => {
                 let titles: Vec<&str> = assets.into_iter().map(|a| asset(a).title).collect();
@@ -195,7 +187,7 @@ impl Quill {
                     "modelsMissing",
                     "yellow",
                     format!("{} is not downloaded", info.title),
-                    format!("Download {} below, or pick another engine.", titles.join(" and ")),
+                    format!("Download {}, or pick another speech model.", titles.join(" and ")),
                 )
             }
             Some(NotReady::MicDenied) => {
@@ -216,6 +208,7 @@ impl Quill {
         let vd = &settings.voice_dictation;
         let suggestions = self.stores.corrections.read(|c| c.suggestions(&vd.vocabulary));
         UiState {
+            defaults: VoiceDictation::default(),
             status: self.status(),
             engines: ENGINES.iter().map(|e| self.engine_view(e)).collect(),
             languages: LANGUAGES.to_vec(),
@@ -335,7 +328,7 @@ pub fn set_autostart(app: &AppHandle, on: bool) {
 
 /// Tell Settings to refetch, and refresh the tray.
 pub fn notify(app: &AppHandle) {
-    let _ = app.emit_to(SETTINGS_LABEL, "state-changed", ());
+    let _ = app.emit_to(settings_window::LABEL, "state-changed", ());
     if let Some(q) = app.try_state::<Arc<Quill>>() {
         tray::refresh(app, &q);
     }
@@ -457,7 +450,7 @@ impl Shell for TauriShell {
     }
 
     fn history_changed(&self) {
-        let _ = self.app.emit_to(SETTINGS_LABEL, "history-changed", ());
+        let _ = self.app.emit_to(settings_window::LABEL, "history-changed", ());
     }
 
     fn suggest(&self, pair: &CorrectionPair) {

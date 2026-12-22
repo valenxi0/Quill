@@ -12,6 +12,9 @@ export function useKnownApps() {
   return apps;
 }
 
+/** An executable's file name, not a path. */
+export const isAppName = (exe: string) => /^[^\\/]+\.exe$/i.test(exe);
+
 export function scopeName(exe: string | null | undefined, apps: KnownApp[]) {
   return exe ? apps.find((a) => a.exe.toLowerCase() === exe.toLowerCase())?.name ?? exe : "All apps";
 }
@@ -23,7 +26,7 @@ export function AppIcon({ app }: { app: KnownApp }) {
     return <img src={source} alt="" onError={() => setFailed((items) => [...items, source])} className="h-[22px] w-[22px] shrink-0 object-contain" />;
   }
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[22px] w-[22px] shrink-0 text-text-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[22px] w-[22px] shrink-0 text-text-2" fill="none" stroke="currentColor" strokeWidth="1.5">
       <rect x="3" y="4" width="18" height="16" rx="3" />
       <path d="M3 9h18M6 6.5h1m2 0h1" />
     </svg>
@@ -39,7 +42,7 @@ function filterOptions(options: PickerOption[], query: string) {
   return options.filter((o) => o.pinned || words.every((w) => o.label.toLowerCase().includes(w) || o.app?.exe.toLowerCase().includes(w)));
 }
 
-export function AppPicker({ label, value, options, onChange, placeholder }: {
+function AppPicker({ label, value, options, onChange, placeholder }: {
   label: string;
   value: string;
   options: PickerOption[];
@@ -106,7 +109,7 @@ export function AppPicker({ label, value, options, onChange, placeholder }: {
   const activeIndex = Math.min(active, shown.length - 1);
   return (
     <div ref={root} className="relative">
-      <span id={`${id}-label`} className="mb-1 block text-[12px] text-text-2">{label}</span>
+      <span id={`${id}-label`} className="mb-1 block text-[13px] text-text-2">{label}</span>
       <button
         ref={trigger}
         type="button"
@@ -116,19 +119,19 @@ export function AppPicker({ label, value, options, onChange, placeholder }: {
         aria-controls={`${id}-options`}
         aria-haspopup="listbox"
         aria-activedescendant={open && !searchable && activeIndex >= 0 ? `${id}-${activeIndex}` : undefined}
-        className="flex w-full items-center gap-2 rounded-[6px] border border-card-border bg-fill px-2.5 py-1.5 text-left text-[12.5px] text-text outline-none focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent"
+        className="flex w-full items-center gap-2 rounded-[7px] border border-[#57575c] bg-well px-2.5 py-1.5 text-left"
         onClick={() => open ? close(false) : show()}
         onKeyDown={onKeyDown}
       >
         {selected?.app && <AppIcon app={selected.app} />}
-        <span className={cx("min-w-0 flex-1 truncate", !selected && !value && "text-text-3")}>{selected?.label ?? (value || placeholder)}</span>
+        <span className={cx("min-w-0 flex-1 truncate", !selected && !value && "text-text-2")}>{selected?.label ?? (value || placeholder)}</span>
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m4 6 4 4 4-4" /></svg>
       </button>
       {open && (
-        <div className="absolute top-full right-0 left-0 z-50 mt-1 overflow-hidden rounded-[8px] border border-card-border bg-bg text-text shadow-xl" style={{ animation: "pop-in 0.12s ease-out" }}>
+        <div className="absolute top-full right-0 left-0 z-50 mt-1 overflow-hidden rounded-[9px] bg-sheet shadow-[0_12px_32px_rgb(0_0_0/0.6),0_0_0_1px_var(--edge)]" style={{ animation: "pop-in 0.12s ease-out" }}>
           {searchable && (
             <div className="flex items-center gap-2 border-b border-hairline px-2.5">
-              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-text-3"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-text-2"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
               <input
                 ref={search}
                 role="searchbox"
@@ -139,7 +142,7 @@ export function AppPicker({ label, value, options, onChange, placeholder }: {
                 placeholder="Search apps"
                 onChange={(event) => { setQuery(event.target.value); setActive(0); }}
                 onKeyDown={onKeyDown}
-                className="selectable h-[32px] min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3 focus-visible:outline-none"
+                className="selectable h-[32px] min-w-0 flex-1 bg-transparent placeholder:text-text-2 focus-visible:outline-none"
               />
             </div>
           )}
@@ -152,17 +155,17 @@ export function AppPicker({ label, value, options, onChange, placeholder }: {
                 role="option"
                 aria-selected={option.value === value}
                 tabIndex={-1}
-                className={cx("flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left text-[12.5px] text-text", activeIndex === index && "bg-accent-soft")}
+                className={cx("flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left", activeIndex === index && "bg-accent-soft")}
                 onMouseEnter={() => setActive(index)}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(option)}
               >
                 {option.app && <AppIcon app={option.app} />}
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                {option.value === value && <span aria-hidden="true" className="text-accent">✓</span>}
+                {option.value === value && <span aria-hidden="true" className="text-glow">✓</span>}
               </button>
             ))}
-            {shown.length === 0 && <p className="px-2 py-1.5 text-[12px] text-text-3">No open or recent app matches "{query}".</p>}
+            {shown.length === 0 && <p className="px-2 py-1.5 text-[13px] text-text-2">No open or recent app matches "{query}".</p>}
           </div>
         </div>
       )}
@@ -187,9 +190,9 @@ export function AppScope({ value, onChange, anyApp = true }: { value: string | n
         setCustom(next === "custom");
         onChange(next === "custom" ? "" : next || null);
       }} />
-      {custom && <div className="mt-2"><TextField label="App executable" value={value ?? ""} onChange={(exe) => onChange(exe.trim().toLowerCase())} placeholder="Code.exe" /></div>}
-      <p className="mt-1 text-[11.5px] text-text-3">
-        {anyApp ? "App entries override matching global entries. " : ""}Quill uses the app you start dictating into.
+      {custom && <div className="mt-2"><TextField label="App file name" value={value ?? ""} onChange={(exe) => onChange(exe.trim().toLowerCase())} placeholder="Code.exe" /></div>}
+      <p className="mt-1 text-[13px] text-text-2">
+        {anyApp ? "A word for one app wins over the same word for all apps. " : ""}Quill uses the app you start dictating into.
       </p>
     </div>
   );

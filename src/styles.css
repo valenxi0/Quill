@@ -2,52 +2,83 @@
 
 :root {
   color-scheme: dark;
-  --bg: #1c1c1e;
-  --sidebar: #19191b;
-  --card: #242426;
-  --card-border: rgb(255 255 255 / 0.08);
-  --panel-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 20px rgb(0 0 0 / 0.18);
-  --fill: rgb(255 255 255 / 0.06);
-  --fill-strong: rgb(255 255 255 / 0.1);
-  --text: #f2f2f7;
-  --text-2: rgb(242 242 247 / 0.66);
-  --text-3: rgb(242 242 247 / 0.6);
-  --hairline: rgb(255 255 255 / 0.08);
-  --accent: #0a84ff;
-  --accent-soft: rgb(10 132 255 / 0.2);
+  /* Settings is a sheet of black glass. Windows blurs what is behind the
+     window, --bg tints it, and every other surface is a thin veil on top. */
+  --bg: rgb(5 6 9 / 0.66);
+  --panel: rgb(0 0 0 / 0.3);
+  --card: rgb(255 255 255 / 0.043);
+  --hairline: rgb(255 255 255 / 0.09);
+  --fill: rgb(255 255 255 / 0.11);
+  --fill-strong: rgb(255 255 255 / 0.17);
+  --edge: rgb(255 255 255 / 0.13);
+  --top-light: rgb(255 255 255 / 0.25);
+  --well: rgb(0 0 0 / 0.4);
+  --lit: rgb(111 141 255 / 0.12);
+  --sheet: #121319;
+  --text: #f4f4f5;
+  --text-2: #b6b9c4;
+  --accent: #4b74ff;
+  --accent-soft: rgb(75 116 255 / 0.2);
+  /* Icons and marks: the accent, light enough to read on black. */
+  --glow: #8ea8ff;
   --green: #32d74b;
   --yellow: #ffd60a;
   --orange: #ff9f0a;
   --red: #ff453a;
 }
 
+/* Windows' "Transparency effects" is off: the same window in solid black. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --bg: #090909;
+    --panel: #151516;
+    --card: #1b1b1c;
+    --hairline: #2c2c2e;
+    --fill: #29292b;
+    --fill-strong: #38383b;
+    --edge: rgb(255 255 255 / 0.08);
+    --top-light: transparent;
+    --well: #0d0d0e;
+    --lit: #181a21;
+    --sheet: #1b1b1c;
+    --text-2: #a6a6ab;
+  }
+}
+
 @theme {
   --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
-  --color-bg: var(--bg);
+  --color-panel: var(--panel);
   --color-card: var(--card);
-  --color-card-border: var(--card-border);
-  --color-sidebar: var(--sidebar);
-  --shadow-panel: var(--panel-shadow);
+  --color-hairline: var(--hairline);
   --color-fill: var(--fill);
   --color-fill-strong: var(--fill-strong);
+  --color-well: var(--well);
+  --color-lit: var(--lit);
+  --color-sheet: var(--sheet);
   --color-text: var(--text);
   --color-text-2: var(--text-2);
-  --color-text-3: var(--text-3);
-  --color-hairline: var(--hairline);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-glow: var(--glow);
   --color-ok: var(--green);
   --color-warn: var(--yellow);
   --color-alert: var(--orange);
   --color-danger: var(--red);
+  --shadow-edge: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--top-light);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 }
+
+/* The row under the pointer, or the one holding keyboard focus. */
+@custom-variant lit (&:is([data-lit], [data-lit] *));
 
 html,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -82,6 +113,106 @@ button {
   cursor: default;
 }
 
+/* A 1px edge that catches light at two corners. */
+.rim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(140deg, #ffffff70, #ffffff1f 18%, #ffffff0d 60%, #ffffff4d);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* The page title floats over the page, which slides under it. */
+.page-head {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 16px;
+  right: 16px;
+  height: 42px;
+  border-radius: 14px;
+  isolation: isolate;
+}
+.page-body {
+  padding: 66px 16px 20px;
+  scroll-padding-top: 62px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .rim::after,
+  .page-head > .lens {
+    display: none;
+  }
+  .page-head {
+    position: relative;
+    inset: auto;
+    height: 55px;
+    flex: none;
+    border-bottom: 1px solid var(--hairline);
+    border-radius: 0;
+    padding: 6px;
+  }
+  .page-body {
+    padding-top: 16px;
+    scroll-padding-top: 8px;
+  }
+}
+
+/* The dither, behind a row's own content. */
+.dither {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* What More hides. */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s var(--ease-out-strong),
+    visibility 0s 0.22s;
+}
+.fold[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+input[type="range"] {
+  appearance: none;
+  height: 22px;
+  margin: 0;
+  border-radius: 6px;
+  background: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--filled), #55555a var(--filled));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #fff;
+}
+
 /* Windows draws an open select's list from the options' colours. Without
    these it is white, with the light text colour on it. */
 select {
@@ -89,23 +220,25 @@ select {
 }
 select option,
 select optgroup {
-  background-color: var(--card);
+  background-color: var(--sheet);
   color: var(--text);
 }
 select option:disabled {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 1px;
+  }
 }
 
 ::-webkit-scrollbar {
   width: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--fill-strong);
+  background: rgb(255 255 255 / 0.2);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: content-box;

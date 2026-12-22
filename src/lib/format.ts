@@ -9,11 +9,11 @@ export function compact(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** "Nm" under an hour, "Hh Mm" otherwise. */
+/** "N min" under an hour, "H h M m" otherwise. */
 export function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
 }
 
 export function bytes(n: number): string {
@@ -23,13 +23,20 @@ export function bytes(n: number): string {
   return `${n} B`;
 }
 
-/** "March 3" from "yyyy-MM-dd". */
-export function monthDay(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString("en-US", { month: "long", day: "numeric" });
-}
+/** Noon that day, so no time zone moves it to another. */
+const noon = (iso: string) => new Date(`${iso}T12:00:00`);
 
-export function timeAgo(iso: string): string {
+/** "March 3" from "yyyy-MM-dd". */
+export const monthDay = (iso: string) => noon(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" });
+
+/** "Tue" from "yyyy-MM-dd". */
+export const weekday = (iso: string) => noon(iso).toLocaleDateString("en-US", { weekday: "short" });
+
+/** The time today, the weekday this past week, and the date before that. */
+export function shortWhen(iso: string): string {
   const then = new Date(iso);
-  return then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if (then.getTime() >= midnight) return then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const thisWeek = then.getTime() >= midnight - 6 * 86_400_000;
+  return then.toLocaleDateString("en-US", thisWeek ? { weekday: "short" } : { month: "short", day: "numeric" });
 }

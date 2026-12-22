@@ -1,71 +1,69 @@
-// First-run setup: how it works → shortcut and mode → pick and download an
-// engine (required) → done.
+// First-run setup: how it works, shortcut and mode, pick and download a
+// speech model (required), done.
 import { useState, type ReactNode } from "react";
+import { Check, HandTap, Keyboard, Microphone, Power, ShieldCheck, Warning as WarningIcon, Waveform } from "@phosphor-icons/react";
 import { api, type ActivationMode, type EngineView } from "../lib/api";
 import { bytes } from "../lib/format";
 import type { Ctx } from "./App";
-import { CAPTURE_HINT, CLEANUP, ShortcutButton } from "./SetupTab";
-import { Button, Capsule, cx, Icon, Progress, Segmented, Switch, Warning } from "./ui";
+import { CAPTURE_HINT, ShortcutKeys } from "./ShortcutKeys";
+import { downloadedSize, selectedEngine, totalSize } from "./SpeechModel";
+import { Button, Capsule, Card, cx, Heading, Keys, Progress, radioKeys, Row, RowButton, Segmented, ToggleRow, Warning } from "./ui";
+import { STYLES } from "./Writing";
 
-const STEPS = ["Welcome", "Shortcut", "Engine", "Done"] as const;
+const STEPS = ["Welcome", "Shortcut", "Speech model", "Done"] as const;
 
 export function Onboarding({ ctx }: { ctx: Ctx }) {
   const [step, setStep] = useState(0);
-  const vd = ctx.state.settings.voiceDictation;
-  const engine = ctx.state.engines.find((e) => e.id === vd.engine);
+  const engine = selectedEngine(ctx);
   const engineChosen = !!engine && (engine.ready || engine.busy);
+  const { capturingHotkey } = ctx.state;
   const finish = () => {
-    if (ctx.state.capturingHotkey) api.cancelHotkeyCapture();
+    if (capturingHotkey) api.cancelHotkeyCapture();
     ctx.save({ ...ctx.state.settings, onboarded: true });
   };
-
-  const canContinue = step === 1 ? !ctx.state.capturingHotkey : step === 2 ? engineChosen : true;
+  const canContinue = step === 1 ? !capturingHotkey : step === 2 ? engineChosen : true;
   return (
-    <div className="flex h-screen flex-col bg-bg">
-      <div className="flex items-center gap-2 px-8 pt-6">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ol className="flex items-center gap-2 px-8 pt-3">
         {STEPS.map((label, i) => (
-          <div key={label} className="flex items-center gap-2">
+          <li key={label} aria-current={i === step ? "step" : undefined} className="flex items-center gap-2">
             <span
               className={cx(
-                "flex h-[22px] w-[22px] items-center justify-center rounded-full text-[11px] font-semibold",
-                i < step ? "bg-accent text-white" : i === step ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-fill text-text-3",
+                "grid h-[22px] w-[22px] place-items-center rounded-full text-[12px] font-medium",
+                i < step ? "bg-accent" : i === step ? "bg-accent-soft ring-1 ring-glow" : "bg-fill text-text-2",
               )}
             >
-              {i < step ? <Icon.Check size={12} /> : i + 1}
+              {i < step ? <Check size={12} weight="bold" /> : i + 1}
             </span>
-            <span className={cx("text-[12px]", i === step ? "font-semibold" : "text-text-3")}>{label}</span>
+            <span className={cx("text-[13px]", i === step ? "font-medium" : "text-text-2")}>{label}</span>
             {i < STEPS.length - 1 && <span className="mx-1 h-px w-8 bg-hairline" />}
-          </div>
+          </li>
         ))}
-      </div>
+      </ol>
 
-      <main className="flex-1 overflow-y-auto px-8 pt-6 pb-4">
+      <main className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-8 pt-6 pb-4 *:shrink-0">
         {step === 0 && <Welcome />}
         {step === 1 && <ShortcutStep ctx={ctx} />}
-        {step === 2 && <EngineStep ctx={ctx} />}
+        {step === 2 && <ModelStep ctx={ctx} />}
         {step === 3 && <DoneStep ctx={ctx} engine={engine} />}
       </main>
 
-      <footer className="flex items-center justify-between border-t border-hairline px-8 py-4">
-        <div>
-          {step > 0 && (
-            <Button onClick={() => setStep(step - 1)} disabled={ctx.state.capturingHotkey}>
-              Back
-            </Button>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          {step === 2 && !engineChosen && <span className="text-[12px] text-text-3">Download an engine to continue.</span>}
-          {step < 3 ? (
-            <Button kind="primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>
-              Continue
-            </Button>
-          ) : (
-            <Button kind="primary" onClick={finish}>
-              Finish
-            </Button>
-          )}
-        </div>
+      <footer className="flex items-center gap-3 border-t border-hairline px-8 py-4">
+        {step > 0 && (
+          <Button onClick={() => setStep(step - 1)} disabled={capturingHotkey}>
+            Back
+          </Button>
+        )}
+        <span className="flex-1 text-right text-[13px] text-text-2">{step === 2 && !engineChosen && "Download a speech model to continue."}</span>
+        {step < STEPS.length - 1 ? (
+          <Button kind="primary" disabled={!canContinue} onClick={() => setStep(step + 1)}>
+            Continue
+          </Button>
+        ) : (
+          <Button kind="primary" onClick={finish}>
+            Finish
+          </Button>
+        )}
       </footer>
     </div>
   );
@@ -73,199 +71,140 @@ export function Onboarding({ ctx }: { ctx: Ctx }) {
 
 function Title({ children, sub }: { children: ReactNode; sub: ReactNode }) {
   return (
-    <div className="mb-5">
-      <h1 className="text-[22px] font-semibold">{children}</h1>
-      <p className="mt-1 text-[13px] text-text-2">{sub}</p>
+    <div className="mb-1">
+      <h1 className="font-display text-[24px] font-semibold tracking-[-0.01em]">{children}</h1>
+      <p className="mt-1 text-text-2">{sub}</p>
     </div>
   );
 }
 
 function Welcome() {
-  const points: [ReactNode, string, string][] = [
-    [<Icon.Mic size={18} />, "Hold a shortcut and speak", "In any app: email, chat, documents, even the terminal."],
-    [<Icon.Waveform size={18} />, "Let go, and it's typed for you", "Quill writes what you said, cleans up the ums and false starts, and pastes it where you were typing."],
-    [<Icon.Check size={18} />, "Everything stays on this PC", "Speech is recognized on your computer. No audio or text is ever sent anywhere."],
-  ];
   return (
     <>
-      <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-[14px] bg-accent text-white">
-        <Icon.Waveform size={30} />
-      </div>
       <Title sub="Dictate anywhere on Windows. Setup takes about a minute.">Welcome to Quill</Title>
-      <div className="flex flex-col gap-3">
-        {points.map(([icon, title, detail]) => (
-          <div key={title} className="flex gap-3 rounded-[12px] border border-card-border bg-card px-4 py-3">
-            <span className="mt-[1px] text-accent">{icon}</span>
-            <div>
-              <p className="text-[13.5px] font-semibold">{title}</p>
-              <p className="text-[12.5px] text-text-2">{detail}</p>
-            </div>
-          </div>
-        ))}
-      </div>
+      <Card>
+        <Row icon={Microphone} label="Hold a shortcut and speak" detail="In any app: email, chat, documents, even the terminal." />
+        <Row
+          icon={Waveform}
+          label="Let go, and it's typed for you"
+          detail="Quill writes what you said, cleans up the ums and false starts, and pastes it where you were typing."
+        />
+        <Row icon={ShieldCheck} label="Everything stays on this PC" detail="Speech is recognized on your computer. No audio or text is ever sent anywhere." />
+      </Card>
     </>
   );
 }
 
-function ModeCard({ selected, title, detail, onClick }: { selected: boolean; title: string; detail: string; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cx(
-        "flex-1 rounded-[12px] border px-4 py-3 text-left transition-colors",
-        selected ? "border-accent bg-accent-soft" : "border-card-border bg-card hover:bg-fill",
-      )}
-    >
-      <p className="text-[13.5px] font-semibold">{title}</p>
-      <p className="mt-0.5 text-[12.5px] text-text-2">{detail}</p>
-    </button>
-  );
-}
+const MODES: { value: ActivationMode; label: string; detail: string }[] = [
+  { value: "pushToTalk", label: "Push to talk", detail: "Hold the shortcut while you speak. Let go to finish." },
+  { value: "toggle", label: "Toggle", detail: "Press the shortcut once to start and again to finish." },
+  { value: "holdOrLock", label: "Hold or lock", detail: "Hold to speak, or tap twice to keep recording until you press it again." },
+];
 
 function ShortcutStep({ ctx }: { ctx: Ctx }) {
-  const vd = ctx.state.settings.voiceDictation;
-  const setMode = (activationMode: ActivationMode) => ctx.saveVd({ activationMode });
+  const { capturingHotkey, captureError, hotkeyNote, settings } = ctx.state;
+  const mode = settings.voiceDictation.activationMode;
+  const pick = (activationMode: ActivationMode) => ctx.saveVd({ activationMode });
   return (
     <>
       <Title sub="Pick the keys you'll press to dictate, and how they work.">Your shortcut</Title>
-      <div className="flex items-center gap-3 rounded-[12px] border border-card-border bg-card px-4 py-3.5">
-        <div className="flex-1">
-          <p className="text-[13.5px] font-semibold">Shortcut</p>
-          <p className="text-[12.5px] text-text-2">
-            {ctx.state.capturingHotkey
+      <Card>
+        <Row
+          icon={Keyboard}
+          label="Shortcut"
+          detail={
+            capturingHotkey
               ? CAPTURE_HINT
-              : "Click to change it. Use at least one of Ctrl, Alt, Shift or Win plus a key, or a mouse side button, Right Ctrl or Right Alt alone."}
-          </p>
+              : "Click it to change it. Use at least one of Ctrl, Alt, Shift or Win plus a key, or a mouse side button, Right Ctrl or Right Alt alone."
+          }
+          warning={captureError ?? hotkeyNote}
+        >
+          <ShortcutKeys ctx={ctx} />
+        </Row>
+      </Card>
+      <Heading>How should it work?</Heading>
+      <Card role="radiogroup" aria-label="How should it work?">
+        <div onKeyDown={radioKeys(MODES.map((m) => m.value), mode, pick)}>
+          {MODES.map((m) => (
+            <RowButton key={m.value} role="radio" aria-checked={m.value === mode} tabIndex={m.value === mode ? 0 : -1} onClick={() => pick(m.value)}>
+              <RowButton.Icon mark={m.value === mode && <Check size={18} className="text-glow" />} label="" />
+              <RowButton.Text label={m.label} detail={m.detail} />
+            </RowButton>
+          ))}
         </div>
-        <ShortcutButton ctx={ctx} />
-      </div>
-      {ctx.state.captureError && <Warning>{ctx.state.captureError}</Warning>}
-      {ctx.state.hotkeyNote && <Warning>{ctx.state.hotkeyNote}</Warning>}
-      <p className="mt-5 mb-2 text-[13px] font-semibold">How should it work?</p>
-      <div className="flex gap-3">
-        <ModeCard
-          selected={vd.activationMode === "pushToTalk"}
-          title="Push to talk"
-          detail="Hold the shortcut while you speak. Release to finish."
-          onClick={() => setMode("pushToTalk")}
-        />
-        <ModeCard
-          selected={vd.activationMode === "toggle"}
-          title="Toggle"
-          detail="Press the shortcut once to start and again to finish."
-          onClick={() => setMode("toggle")}
-        />
-        <ModeCard
-          selected={vd.activationMode === "holdOrLock"}
-          title="Hold or lock"
-          detail="Hold to speak, or tap twice to keep recording until you press it again."
-          onClick={() => setMode("holdOrLock")}
-        />
-      </div>
-      <p className="mt-3 text-[12px] text-text-3">You can change both later in Settings. Press Esc twice within a second to cancel dictation.</p>
+      </Card>
+      <p className="px-3.5 text-[13px] text-text-2">You can change both later in Settings. Press Esc twice within a second to cancel a dictation.</p>
     </>
   );
 }
 
-function engineSize(e: EngineView) {
-  return e.assets.reduce((n, a) => n + a.size, 0);
-}
-
-function EngineStep({ ctx }: { ctx: Ctx }) {
+function ModelStep({ ctx }: { ctx: Ctx }) {
   const vd = ctx.state.settings.voiceDictation;
   const engines = ctx.state.engines.filter((e) => e.supported);
   return (
     <>
-      <Title sub="Quill needs one speech engine. It downloads once and then runs offline. You can add or switch engines later.">
-        Choose an engine
-      </Title>
-      <div className="flex flex-col gap-2">
+      <Title sub="Quill needs one. It downloads once and then runs offline. You can add or switch models later.">Choose a speech model</Title>
+      <Card role="radiogroup" aria-label="Speech model">
         {engines.map((e) => (
-          <EngineChoice key={e.id} engine={e} selected={e.id === vd.engine} onSelect={() => ctx.saveVd({ engine: e.id })} />
+          <ModelChoice key={e.id} engine={e} selected={e.id === vd.engine} onSelect={() => ctx.saveVd({ engine: e.id })} />
         ))}
-      </div>
-      <div className="mt-5">
-        <p className="mb-2 text-[13px] font-semibold">Cleanup style</p>
-        <Segmented
-          disabled={!engines.find((e) => e.id === vd.engine)?.hasCleanup}
-          value={vd.cleanupLevel}
-          onChange={(v) => ctx.saveVd({ cleanupLevel: v })}
-          options={CLEANUP.map((c) => ({ value: c.value, label: c.label }))}
-        />
-        <p className="mt-2 text-[12px] text-text-2">{CLEANUP.find((c) => c.value === vd.cleanupLevel)?.detail}</p>
-      </div>
+      </Card>
+      {selectedEngine(ctx)?.hasCleanup && (
+        <>
+          <Heading>Writing style</Heading>
+          <Segmented label="Writing style" value={vd.cleanupLevel} onChange={(cleanupLevel) => ctx.saveVd({ cleanupLevel })} options={STYLES} />
+          <p className="-mt-1.5 px-3.5 text-[13px] text-text-2">{STYLES.find((s) => s.value === vd.cleanupLevel)?.example}</p>
+        </>
+      )}
     </>
   );
 }
 
-function EngineChoice({ engine: e, selected, onSelect }: { engine: EngineView; selected: boolean; onSelect: () => void }) {
-  const downloading = e.assets.filter((a) => a.state.state === "downloading" || a.state.state === "verifying");
-  const failed = e.assets.find((a) => a.state.state === "failed");
-  const total = engineSize(e);
-  const done = e.assets.reduce((n, a) => {
-    if (a.state.state === "downloaded") return n + a.size;
-    if (a.state.state === "downloading") return n + a.state.bytes;
-    return n;
-  }, 0);
+function ModelChoice({ engine: e, selected, onSelect }: { engine: EngineView; selected: boolean; onSelect: () => void }) {
+  const failed = e.assets.flatMap((a) => (a.state.state === "failed" ? [a.state.message] : []))[0];
+  const total = totalSize(e.assets);
+  const done = downloadedSize(e.assets);
   return (
-    <div
-      onClick={onSelect}
-      className={cx(
-        "rounded-[12px] border px-4 py-3 transition-colors",
-        selected ? "border-accent bg-accent-soft" : "border-card-border bg-card hover:bg-fill",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <span
-          className={cx(
-            "mt-[2px] flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border",
-            selected ? "border-accent bg-accent" : "border-text-3",
-          )}
-        >
-          {selected && <span className="h-[6px] w-[6px] rounded-full bg-white" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13.5px] font-semibold">{e.title}</span>
-            <Capsule accent={e.badgeAccent}>{e.badge}</Capsule>
-            {e.id === "parakeetS1" && <Capsule accent>Recommended</Capsule>}
-            <span className="text-[12px] text-text-3">{bytes(total)}</span>
-          </div>
-          <p className="mt-0.5 text-[12.5px] text-text-2">{e.summary}</p>
-        </div>
-        {e.ready && (
-          <span className="flex items-center gap-1 text-[12px] text-ok">
-            <Icon.Check size={14} /> Downloaded
-          </span>
-        )}
-      </div>
+    <div className={cx("border-hairline [&+&]:border-t", selected && "bg-lit")}>
+      <RowButton role="radio" aria-checked={selected} onClick={onSelect}>
+        <RowButton.Icon mark={selected && <Check size={18} className="text-glow" />} label="" />
+        <RowButton.Text
+          label={
+            <span className="flex flex-wrap items-center gap-2">
+              {e.title}
+              <Capsule>{e.badge}</Capsule>
+              {e.id === "parakeetS1" && <Capsule>Recommended</Capsule>}
+            </span>
+          }
+          detail={e.summary}
+        />
+        <span className={cx("shrink-0 text-[13px]", e.ready ? "text-ok" : "text-text-2")}>{e.ready ? "Downloaded" : bytes(total)}</span>
+      </RowButton>
       {selected && !e.ready && (
-        <div className="mt-3 ml-7" onClick={(ev) => ev.stopPropagation()}>
-          {downloading.length > 0 ? (
+        <div className="pr-3.5 pb-3 pl-[45px] text-[13px]">
+          {e.busy ? (
             <div className="flex items-center gap-3">
-              <div className="flex-1">
-                <p className="mb-1 text-[12px] text-text-2">
-                  {downloading.some((a) => a.state.state === "verifying")
-                    ? "Verifying…"
-                    : `Downloading ${bytes(done)} of ${bytes(total)} (${Math.floor((done / total) * 100)}%). You can continue while it finishes.`}
-                </p>
-                <Progress fraction={done / total} />
+              <div className="flex-1 text-text-2">
+                {e.assets.some((a) => a.state.state === "verifying")
+                  ? "Checking the download…"
+                  : `Downloading ${bytes(done)} of ${bytes(total)}. You can continue while it finishes.`}
+                <Progress label={`Downloading ${e.title}`} fraction={done / total} />
               </div>
-              <Button small onClick={() => api.cancelDownload(e.id)}>
-                Cancel
-              </Button>
+              <Button onClick={() => api.cancelDownload(e.id)}>Cancel</Button>
             </div>
           ) : (
             <>
               {e.assets.map((a) => (
-                <p key={a.id} className="text-[11.5px] text-text-3">
+                <p key={a.id} className="text-text-2">
                   {a.title}: {a.license}. {a.licenseNote}
                 </p>
               ))}
-              {failed && failed.state.state === "failed" && <Warning>{failed.state.message}</Warning>}
-              <Button kind="primary" className="mt-2" onClick={() => api.downloadEngine(e.id)}>
-                {failed ? "Retry download" : `Download ${bytes(total)}`}
-              </Button>
+              {failed && <Warning>{failed}</Warning>}
+              <div className="mt-2">
+                <Button kind="primary" onClick={() => api.downloadEngine(e.id)}>
+                  {failed ? "Retry" : `Download ${bytes(total)}`}
+                </Button>
+              </div>
             </>
           )}
         </div>
@@ -280,44 +219,35 @@ function DoneStep({ ctx, engine }: { ctx: Ctx; engine: EngineView | undefined })
   const ready = engine?.ready ?? false;
   return (
     <>
-      <Title sub={ready ? "Quill is ready to use." : `Quill will be ready as soon as ${engine?.title ?? "your engine"} finishes downloading.`}>
+      <Title sub={ready ? "Quill is ready to use." : `Quill will be ready as soon as ${engine?.title ?? "your speech model"} finishes downloading.`}>
         You're all set
       </Title>
-      <div className="rounded-[12px] border border-card-border bg-card px-4 py-4">
-        <p className="mb-3 text-[13px] font-semibold">Try it now</p>
-        <ol className="flex flex-col gap-2 text-[13px] text-text-2">
-          <li>1. Click into any text box, like a chat, an email, or Notepad.</li>
-          <li>
-            2. {hold ? "Hold" : "Press"} <kbd className="rounded-[5px] border border-card-border bg-fill px-1.5 py-0.5 font-mono text-[12px] text-text">{hotkeyDisplay}</kbd>{" "}
-            and speak.
-          </li>
-          <li>3. {hold ? "Let go" : "Press it again"} and your words appear.</li>
-        </ol>
-        {!ready && engine && engine.busy && (
-          <div className="mt-4">
-            <Progress
-              fraction={
-                engine.assets.reduce((n, a) => n + (a.state.state === "downloaded" ? a.size : a.state.state === "downloading" ? a.state.bytes : 0), 0) /
-                Math.max(1, engineSize(engine))
-              }
-            />
+      <Card>
+        <Row icon={HandTap} label="Try it now" detail={`Click into any text box, ${hold ? "hold" : "press"} the shortcut and speak. ${hold ? "Let go" : "Press it again"}, and your words appear.`}>
+          <span className="flex gap-1">
+            <Keys keys={hotkeyDisplay} />
+          </span>
+        </Row>
+        {!ready && engine?.busy && (
+          <div className="border-t border-hairline px-3.5 py-2">
+            <Progress label={`Downloading ${engine.title}`} fraction={downloadedSize(engine.assets) / Math.max(1, totalSize(engine.assets))} />
           </div>
         )}
-      </div>
-      {status.kind === "micDenied" && (
-        <div className="mt-3 flex items-center gap-3 rounded-[12px] border border-card-border bg-card px-4 py-3">
-          <p className="flex-1 text-[12.5px] text-alert">Windows is blocking microphone access for desktop apps.</p>
-          <Button onClick={() => api.openMicrophoneSettings()}>Open Windows Settings</Button>
-        </div>
+        <ToggleRow
+          icon={Power}
+          label="Start at login"
+          detail="Quill waits in the tray, near the clock. Click its icon to open Settings."
+          checked={settings.launchAtLogin}
+          onChange={(launchAtLogin) => ctx.save({ ...settings, launchAtLogin })}
+        />
+      </Card>
+      {(status.kind === "micDenied" || status.kind === "micUnavailable") && (
+        <Card>
+          <Row mark={<WarningIcon size={18} className="text-alert" />} label={status.title} detail={status.detail}>
+            {status.kind === "micDenied" && <Button onClick={() => api.openMicrophoneSettings()}>Open Windows Settings</Button>}
+          </Row>
+        </Card>
       )}
-      {status.kind === "micUnavailable" && <Warning>No microphone found. Connect one before dictating.</Warning>}
-      <div className="mt-3 flex items-center gap-3 rounded-[12px] border border-card-border bg-card px-4 py-3">
-        <div className="flex-1">
-          <p className="text-[13px] font-semibold">Start Quill when I sign in</p>
-          <p className="text-[12px] text-text-2">Quill waits quietly in the tray (bottom right, near the clock). Click its icon for Settings.</p>
-        </div>
-        <Switch label="Start at login" checked={settings.launchAtLogin} onChange={(v) => ctx.save({ ...settings, launchAtLogin: v })} />
-      </div>
     </>
   );
 }
