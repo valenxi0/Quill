@@ -37,12 +37,10 @@ pub fn download_asset(app: AppHandle, q: Q, id: AssetId) {
 pub fn download_engine(app: AppHandle, q: Q, engine: EngineId) {
     let models = q.models.clone();
     tauri::async_runtime::spawn(async move {
-        for id in engine.info().required {
-            if !models.is_ready(*id) {
-                models.clone().download(*id).await;
-                if !models.is_ready(*id) {
-                    break;
-                }
+        for id in models.missing(engine) {
+            models.clone().download(id).await;
+            if !models.is_ready(id) {
+                break;
             }
         }
         notify(&app);
@@ -51,8 +49,8 @@ pub fn download_engine(app: AppHandle, q: Q, engine: EngineId) {
 
 #[tauri::command]
 pub fn cancel_download(q: Q, engine: EngineId) {
-    for id in engine.info().required.iter().chain(engine.info().optional) {
-        q.models.cancel(*id);
+    for id in engine.info().assets() {
+        q.models.cancel(id);
     }
 }
 
@@ -63,12 +61,7 @@ pub fn cancel_asset(q: Q, id: AssetId) {
 
 #[tauri::command]
 pub fn remove_asset(app: AppHandle, q: Q, id: AssetId) -> Result<(), String> {
-    for e in quill_core::engines::ENGINES.iter().filter(|e| e.required.contains(&id) || e.optional.contains(&id)) {
-        q.engines.evict(e.id);
-    }
-    if id == AssetId::S1Mini {
-        q.engines.evict_cleaner();
-    }
+    q.engines.release(id);
     let r = q.models.remove(id).map_err(|e| e.to_string());
     notify(&app);
     r
@@ -76,13 +69,9 @@ pub fn remove_asset(app: AppHandle, q: Q, id: AssetId) -> Result<(), String> {
 
 #[tauri::command]
 pub fn remove_engine(app: AppHandle, q: Q, engine: EngineId) -> Result<(), String> {
-    q.engines.evict(engine);
-    if engine.info().has_cleanup {
-        q.engines.evict_cleaner();
-    }
-    let info = engine.info();
-    for id in info.required.iter().chain(info.optional) {
-        q.models.remove(*id).map_err(|e| e.to_string())?;
+    for id in engine.info().assets() {
+        q.engines.release(id);
+        q.models.remove(id).map_err(|e| e.to_string())?;
     }
     notify(&app);
     Ok(())

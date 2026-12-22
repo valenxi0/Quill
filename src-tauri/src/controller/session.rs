@@ -87,7 +87,7 @@ impl Controller {
             return Some(DictationError::FeatureOff);
         }
         let info = settings.voice_dictation.engine.info();
-        let missing = info.required.iter().filter(|a| !self.models.is_ready(**a)).count();
+        let missing = self.models.missing(settings.voice_dictation.engine).len();
         if missing > 0 {
             return Some(DictationError::ModelMissing { engine: info.title.to_string(), downloads: missing });
         }

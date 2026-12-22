@@ -23,7 +23,7 @@ fn main() {
         #[cfg(feature = "sherpa")]
         "--hotwords" => bench::hotwords(rest),
         "--download" => bench::download(rest),
-        _ => bench::run((!args.is_empty()).then(|| args.clone())).map(|path| println!("wrote {}", path.display())),
+        _ => bench::run((!args.is_empty()).then(|| args.clone())),
     };
     if let Err(e) = result {
         eprintln!("quill-bench {command} failed: {e}");

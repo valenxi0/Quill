@@ -18,8 +18,7 @@ impl Controller {
     pub fn warm_selected(self: &Arc<Self>) {
         let (engine, hotwords) = self.stores.settings.read(|s| (s.voice_dictation.engine, s.voice_dictation.wants_hotwords()));
         self.engines.set_hotwords(hotwords);
-        let info = engine.info();
-        if info.required.iter().any(|a| !self.models.is_ready(*a)) {
+        if !self.models.missing(engine).is_empty() {
             return;
         }
         let me = self.clone();

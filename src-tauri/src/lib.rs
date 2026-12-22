@@ -113,24 +113,13 @@ pub fn run() {
             let warm = controller.clone();
             models.set_on_installed(move |asset| {
                 let engine = warm.stores.settings.read(|s| s.voice_dictation.engine);
-                let info = engine.info();
-                if info.required.contains(&asset) || info.optional.contains(&asset) {
+                if engine.info().uses(asset) {
                     warm.warm_selected();
                 }
             });
 
-            // Engines let go of an asset's files before an update replaces them.
-            let evict = quill.engines.clone();
-            models.set_before_replace(move |asset| {
-                for e in quill_core::engines::ENGINES.iter() {
-                    if e.required.contains(&asset) || e.optional.contains(&asset) {
-                        evict.evict(e.id);
-                    }
-                }
-                if asset == quill_core::engines::AssetId::S1Mini {
-                    evict.evict_cleaner();
-                }
-            });
+            let engines = quill.engines.clone();
+            models.set_before_replace(move |asset| engines.release(asset));
 
             overlay::create(&handle)?;
             tray::create(&handle, &quill)?;

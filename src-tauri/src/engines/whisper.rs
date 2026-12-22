@@ -2,10 +2,13 @@
 
 use std::path::PathBuf;
 
+use quill_core::segments::pad;
 use quill_core::text::finish::tidy_whisper;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 use super::{gpu, SpeechEngine, TranscribeRequest, Transcript};
+
+const MIN_SECONDS: f32 = 1.1;
 
 pub struct Whisper {
     path: PathBuf,
@@ -58,7 +61,7 @@ impl SpeechEngine for Whisper {
         self.state = Some(state);
         self.accelerator = accelerator.into();
         // One silent pass compiles the GPU pipelines now, not mid-dictation.
-        let _ = self.transcribe(&vec![0.0; 17_600], &TranscribeRequest { vocabulary_terms: vec![], language: Some("en".into()) });
+        let _ = self.transcribe(&[], &TranscribeRequest { vocabulary_terms: vec![], language: Some("en".into()) });
         Ok(())
     }
 
@@ -82,7 +85,7 @@ impl SpeechEngine for Whisper {
         params.set_print_timestamps(false);
         params.set_no_context(true);
         // Never shrink audio_ctx: turbo outputs garbage with a short context.
-        state.full(params, samples).map_err(|e| e.to_string())?;
+        state.full(params, &pad(samples, MIN_SECONDS)).map_err(|e| e.to_string())?;
 
         let mut text = String::new();
         for i in 0..state.full_n_segments() {

@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 
 use quill_core::engines::{ascii_path, bpe_vocab_from_tokens, single_char_pieces, spellable};
-use quill_core::text::finish::strip_special_tokens;
+use quill_core::segments::{pad, split};
+use quill_core::text::finish::{join_seams, strip_special_tokens};
 use quill_core::text::vocabulary::{hotword_terms, MAX_HOTWORDS};
 use sherpa_onnx::{OfflineCohereTranscribeModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 
@@ -36,6 +37,9 @@ fn decode_with(rec: &OfflineRecognizer, samples: &[f32], language: Option<&str>,
 }
 
 pub(crate) const HOTWORDS_SCORE: f32 = 1.5;
+const MIN_SECONDS: f32 = 1.0;
+/// Cohere's decoder cache runs out mid-word past ~25 s.
+const COHERE_MAX_SECONDS: f32 = 20.0;
 
 #[cfg(windows)]
 fn short_path(p: &Path) -> Option<String> {
@@ -169,7 +173,7 @@ impl SpeechEngine for Parakeet {
             _ => Vec::new(),
         };
         let rec = self.rec.as_ref().ok_or("Parakeet is not loaded.")?;
-        Ok(Transcript { text: decode_with(rec, samples, None, &hotwords)?, language: None })
+        Ok(Transcript { text: decode_with(rec, &pad(samples, MIN_SECONDS), None, &hotwords)?, language: None })
     }
 
     fn unload(&mut self) {
@@ -227,8 +231,11 @@ impl SpeechEngine for Cohere {
     fn transcribe(&mut self, samples: &[f32], request: &TranscribeRequest) -> Result<Transcript, String> {
         let rec = self.rec.as_ref().ok_or("Cohere Transcribe is not loaded.")?;
         let lang = request.language.clone().unwrap_or_else(|| "en".into());
-        let text = strip_special_tokens(&decode(rec, samples, Some(&lang))?);
-        Ok(Transcript { text, language: Some(lang) })
+        let pieces = split(samples, COHERE_MAX_SECONDS)
+            .into_iter()
+            .map(|r| decode(rec, &pad(&samples[r], MIN_SECONDS), Some(&lang)).map(|t| strip_special_tokens(&t)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Transcript { text: join_seams(&pieces), language: Some(lang) })
     }
 
     fn unload(&mut self) {

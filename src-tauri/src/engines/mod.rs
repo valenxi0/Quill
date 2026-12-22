@@ -7,9 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-#[allow(unused_imports)]
-use quill_core::engines::{AssetId, EngineId, Recognizer};
-use quill_core::pipeline::CleanError;
+use quill_core::engines::{AssetId, EngineId, Recognizer, ENGINES};
+use quill_core::pipeline::{CleanError, Cleaner};
 use quill_core::text::directive::Directive;
 
 use crate::models::ModelManager;
@@ -40,6 +39,7 @@ pub trait SpeechEngine: Send {
     /// Idempotent; the cold path.
     fn load(&mut self) -> Result<(), String>;
     fn is_loaded(&self) -> bool;
+    /// Takes audio of any length; padding and splitting are the engine's own.
     fn transcribe(&mut self, samples: &[f32], request: &TranscribeRequest) -> Result<Transcript, String>;
     fn unload(&mut self);
     /// "Vulkan", "CPU", "DirectML"…
@@ -267,7 +267,16 @@ impl EngineHost {
         }
     }
 
-    /// Drop one engine (after its model is removed or updated).
+    /// Let go of an asset's files, before they are removed or replaced.
+    pub fn release(&self, asset: AssetId) {
+        for engine in ENGINES.iter().filter(|e| e.uses(asset)) {
+            self.evict(engine.id);
+        }
+        if asset == AssetId::S1Mini {
+            self.evict_cleaner();
+        }
+    }
+
     pub fn evict(&self, engine: EngineId) {
         if let Some(slot) = self.recognizers.lock().remove(&engine) {
             // An in-flight dictation keeps its own handle and finishes first.
@@ -287,6 +296,15 @@ impl EngineHost {
             }
             *g = None;
         }
+    }
+}
+
+/// The host's S1-mini as the pipeline's `Cleaner`.
+pub struct EngineCleaner<'a>(pub &'a EngineHost);
+
+impl Cleaner for EngineCleaner<'_> {
+    fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
+        self.0.with_cleaner(|c| c.clean(text, directive, deadline)).map_err(CleanError::Failed).and_then(|(r, _)| r)
     }
 }
 

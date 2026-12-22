@@ -79,6 +79,16 @@ pub struct EngineInfo {
     pub english_only: bool,
 }
 
+impl EngineInfo {
+    pub fn assets(&self) -> impl Iterator<Item = AssetId> {
+        self.required.iter().chain(self.optional).copied()
+    }
+
+    pub fn uses(&self, asset: AssetId) -> bool {
+        self.assets().any(|a| a == asset)
+    }
+}
+
 /// The order they appear in the UI.
 pub const ENGINES: [EngineInfo; 5] = [
     EngineInfo {

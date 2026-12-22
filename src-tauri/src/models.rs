@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use futures_util::StreamExt;
 use parking_lot::Mutex;
-use quill_core::engines::AssetId;
+use quill_core::engines::{AssetId, EngineId};
 use quill_core::models::{asset, checksum_mismatch, installed_state, Asset, ModelFile, ModelState, Receipt, RECEIPT_FILE};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -91,6 +91,11 @@ impl ModelManager {
 
     pub fn is_ready(&self, id: AssetId) -> bool {
         self.state(id).is_ready()
+    }
+
+    /// The assets `engine` still needs before it can run.
+    pub fn missing(&self, engine: EngineId) -> Vec<AssetId> {
+        engine.info().required.iter().copied().filter(|a| !self.is_ready(*a)).collect()
     }
 
     /// Something is on disk: a partial download or an installed folder.

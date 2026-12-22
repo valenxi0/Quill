@@ -158,8 +158,7 @@ impl Quill {
     }
 
     fn engine_view(&self, info: &EngineInfo) -> EngineView {
-        let assets: Vec<AssetView> =
-            info.required.iter().chain(info.optional.iter()).map(|a| self.asset_view(*a)).collect();
+        let assets: Vec<AssetView> = info.assets().map(|a| self.asset_view(a)).collect();
         let required: Vec<&AssetView> = assets.iter().filter(|a| !a.optional).collect();
         EngineView {
             info: info.clone(),
@@ -200,8 +199,7 @@ impl Quill {
                 "Pick another engine below.".into(),
             );
         }
-        let missing: Vec<&str> =
-            info.required.iter().filter(|a| !self.models.is_ready(**a)).map(|a| asset(*a).title).collect();
+        let missing: Vec<&str> = self.models.missing(vd.engine).into_iter().map(|a| asset(a).title).collect();
         if !missing.is_empty() {
             return base(
                 "modelsMissing",

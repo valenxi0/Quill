@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quill_core::context::AppContext;
-use quill_core::engines::{EngineId, Recognizer, ENGINES};
-use quill_core::pipeline::{cleanup_budget, finish, process_segment, CleanError, Cleaner, Recipe};
+use quill_core::engines::{EngineId, ENGINES};
+use quill_core::pipeline::{cleanup_budget, finish, process_segment, Cleaner, Recipe};
 use quill_core::resample::{downmix, Resampler};
-use quill_core::segments::{pad, split};
+use quill_core::segments::pad;
 use quill_core::text::directive::Directive;
-use quill_core::text::finish::{join, rms_dbfs};
+use quill_core::text::finish::rms_dbfs;
 use serde::Serialize;
 
-use crate::engines::{EngineHost, TranscribeRequest, Transcript};
+use crate::engines::{EngineCleaner, EngineHost, TranscribeRequest, Transcript};
 use crate::models::ModelManager;
 
 #[cfg(feature = "sherpa")]
@@ -171,14 +171,6 @@ struct Machine {
     inference_threads: usize,
 }
 
-struct BenchCleaner<'a>(&'a EngineHost);
-
-impl Cleaner for BenchCleaner<'_> {
-    fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
-        self.0.with_cleaner(|c| c.clean(text, directive, deadline)).map_err(CleanError::Failed).and_then(|(r, _)| r)
-    }
-}
-
 fn peak_working_set_mb() -> f64 {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::GetCurrentProcess;
@@ -209,37 +201,12 @@ fn machine(threads: usize) -> Machine {
 }
 
 fn transcribe(host: &EngineHost, engine: EngineId, samples: &[f32], request: &TranscribeRequest) -> Result<Transcript, String> {
-    let info = engine.info();
-    let min = if info.recognizer == Recognizer::Whisper { 1.1 } else { 1.0 };
-    host.with_recognizer(engine, |e| {
-        if info.recognizer == Recognizer::Cohere {
-            let mut texts = Vec::new();
-            for r in split(samples, 20.0) {
-                texts.push(e.transcribe(&pad(&samples[r], min), request)?.text);
-            }
-            Ok(Transcript { text: join(&texts), language: request.language.clone() })
-        } else {
-            e.transcribe(&pad(samples, min), request)
-        }
-    })
-    .map(|(r, _)| r)?
+    host.with_recognizer(engine, |e| e.transcribe(samples, request))?.0
 }
 
-pub fn run(only: Option<Vec<String>>) -> Result<PathBuf, String> {
+pub fn run(only: Option<Vec<String>>) -> Result<(), String> {
     let eval = crate::paths::eval_dir();
-    let mut clips: Vec<(String, Vec<f32>, String)> = Vec::new();
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&eval)
-        .map_err(|e| format!("{}: {e}", eval.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-        .collect();
-    entries.sort();
-    for wav in entries {
-        let txt = wav.with_extension("txt");
-        let Ok(reference) = std::fs::read_to_string(&txt) else { continue };
-        let samples = read_wav(&wav)?;
-        clips.push((wav.file_stem().unwrap().to_string_lossy().into_owned(), samples, reference.trim().to_string()));
-    }
+    let clips = load_pairs(&eval)?;
     if clips.is_empty() {
         return Err(format!("No .wav + .txt pairs in {}", eval.display()));
     }
@@ -254,7 +221,7 @@ pub fn run(only: Option<Vec<String>>) -> Result<PathBuf, String> {
         if only.as_ref().is_some_and(|o| !o.contains(&key)) {
             continue;
         }
-        if !EngineHost::supports(info.id) || info.required.iter().any(|a| !models.is_ready(*a)) {
+        if !EngineHost::supports(info.id) || !models.missing(info.id).is_empty() {
             println!("skip {} (not installed)", info.title);
             continue;
         }
@@ -280,7 +247,7 @@ pub fn run(only: Option<Vec<String>>) -> Result<PathBuf, String> {
         for (name, samples, reference) in &clips {
             let start = Instant::now();
             let transcript = transcribe(&host, info.id, samples, &request)?;
-            let mut cleaner = BenchCleaner(&host);
+            let mut cleaner = EngineCleaner(&host);
             let seg = process_segment(
                 &transcript.text,
                 transcript.language.as_deref(),
@@ -342,16 +309,12 @@ pub fn run(only: Option<Vec<String>>) -> Result<PathBuf, String> {
         results.push(r);
     }
 
-    let out_dir = std::env::temp_dir().join("quill");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let path = out_dir.join("bench.json");
     let report = serde_json::json!({
         "machine": machine(threads),
         "date": chrono::Local::now().to_rfc3339(),
         "engines": results,
     });
-    std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap()).map_err(|e| e.to_string())?;
-    Ok(path)
+    write_report("bench.json", &report)
 }
 
 #[cfg(test)]

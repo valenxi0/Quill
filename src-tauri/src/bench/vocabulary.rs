@@ -16,8 +16,8 @@ use quill_core::pipeline::{process_segment, Cleaner, Recipe};
 use quill_core::text::directive::Directive;
 use quill_core::text::vocabulary::{apply, apply_by_sound, EntryKind, VocabEntry};
 
-use super::{load_pairs, transcribe, words, BenchCleaner};
-use crate::engines::{EngineHost, TranscribeRequest};
+use super::{load_pairs, transcribe, words};
+use crate::engines::{EngineCleaner, EngineHost, TranscribeRequest};
 use crate::models::ModelManager;
 use crate::platform::spelling::{is_word, load_for_this_thread};
 
@@ -68,7 +68,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for (name, samples, reference) in load_pairs(&dir)? {
         let raw = transcribe(&host, EngineId::ParakeetS1, &samples, &TranscribeRequest::default())?.text;
         let cleaned = |knows_word| {
-            let mut cleaner = BenchCleaner(&host);
+            let mut cleaner = EngineCleaner(&host);
             process_segment(&raw, Some("en"), &recipe(knows_word), Some(&mut cleaner as &mut dyn Cleaner), itn.as_deref()).text
         };
         let texts = [

@@ -3,17 +3,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quill_core::context::AppContext;
-use quill_core::engines::Recognizer;
 use quill_core::errors::DictationError;
 use quill_core::pipeline::{cleanup_note, prepare, process_segment, CleanError, Cleaner, DeliveryOptions, Recipe, SegmentResult};
-use quill_core::segments::{pad, split};
 use quill_core::text::directive::Directive;
 use quill_core::settings::CleanupLevel;
 use quill_core::state::Phase;
 use quill_core::text::finish::join_seams;
 use quill_core::text::vocabulary::for_app;
 
-use crate::engines::{Access, EngineHost, TranscribeRequest};
+use crate::engines::{Access, EngineCleaner, TranscribeRequest};
 use crate::platform::spelling;
 
 use super::{Controller, Heard, Job, Metrics, SessionConfig};
@@ -77,28 +75,11 @@ impl Controller {
     /// Recognize one stretch of audio. Long dictations are recognized in
     /// pieces while they are spoken, cut at pauses.
     pub(super) fn recognize(self: &Arc<Self>, cfg: &SessionConfig, samples: &[f32], metrics: &mut Metrics) -> Result<Heard, DictationError> {
-        let info = cfg.engine.info();
         let request = TranscribeRequest { vocabulary_terms: cfg.vocabulary_terms.clone(), language: cfg.language.clone() };
-        let min_seconds = if info.recognizer == Recognizer::Whisper { 1.1 } else { 1.0 };
-
         let start = Instant::now();
         let (result, access) = self
             .engines
-            .with_recognizer(cfg.engine, |e| {
-                if info.recognizer == Recognizer::Cohere {
-                    // The decoder cache runs out mid-word past ~25 s.
-                    let mut texts = Vec::new();
-                    let mut language = None;
-                    for range in split(samples, 20.0) {
-                        let t = e.transcribe(&pad(&samples[range], min_seconds), &request)?;
-                        language = language.or(t.language);
-                        texts.push(t.text);
-                    }
-                    Ok(crate::engines::Transcript { text: join_seams(&texts), language })
-                } else {
-                    e.transcribe(&pad(samples, min_seconds), &request)
-                }
-            })
+            .with_recognizer(cfg.engine, |e| e.transcribe(samples, &request))
             .map_err(|message| DictationError::ModelLoadFailed { message })?;
         let transcript = result.map_err(|message| DictationError::RecognitionFailed { message })?;
         add_access(metrics, access);
@@ -172,7 +153,7 @@ impl Controller {
         if has_cleanup && recipe.directive.is_some() && quill_core::langid::is_english(raw, None) {
             let _ = self.engines.with_cleaner(|_| ());
         }
-        let mut cleaner = EngineCleaner { engines: &self.engines };
+        let mut cleaner = EngineCleaner(&self.engines);
         let cleaner = has_cleanup.then_some(&mut cleaner as &mut dyn Cleaner);
         let result = process_segment(raw, None, &recipe, cleaner, self.itn.as_deref());
         let text = prepare(raw, &result.text, context, 0.0, &DeliveryOptions::default()).map_err(|e| e.to_string())?.text;
@@ -194,18 +175,8 @@ fn add_access(metrics: &mut Metrics, access: Access) {
     }
 }
 
-/// S1-mini for a redo, outside any dictation.
-struct EngineCleaner<'a> {
-    engines: &'a EngineHost,
-}
-
-impl Cleaner for EngineCleaner<'_> {
-    fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
-        self.engines.with_cleaner(|c| c.clean(text, directive, deadline)).map_err(CleanError::Failed).and_then(|(r, _)| r)
-    }
-}
-
-/// Adapts the engine host's S1-mini to the pipeline's `Cleaner`.
+/// A dictation's S1-mini: stops once the dictation is cancelled, and times
+/// the calls.
 struct HostCleaner<'a> {
     controller: &'a Arc<Controller>,
     generation: u64,

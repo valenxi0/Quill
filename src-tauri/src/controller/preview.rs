@@ -2,7 +2,6 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use quill_core::segments::pad;
 use quill_core::state::Phase;
 use quill_core::text::finish::join_seams;
 
@@ -35,7 +34,7 @@ impl Controller {
         std::thread::spawn(move || {
             let heard = me
                 .engines
-                .with_recognizer(engine, |e| e.transcribe(&pad(&audio, 1.0), &request))
+                .with_recognizer(engine, |e| e.transcribe(&audio, &request))
                 .ok()
                 .and_then(|(r, _)| r.ok())
                 .map(|t| t.text);
