@@ -148,8 +148,12 @@ pub fn run() {
 
             match launch::command_from_args(&args) {
                 Some(cmd) => controller.command(cmd),
-                // Until setup is finished, Settings opens even at login.
-                None if !launch::is_autostart(&args) || !settings.onboarded => app::open_settings(&handle),
+                // Until setup is finished, Settings opens even at login. So it
+                // does once with news: the updater restarts Quill with the
+                // arguments it was started with.
+                None if !launch::is_autostart(&args) || !settings.onboarded || settings.has_news(updates::NEWS) => {
+                    app::open_settings(&handle)
+                }
                 None => {}
             }
             Ok(())

@@ -5,6 +5,8 @@
 ### Added
 
 - Mute me in calls while dictating, on the Dictation page. Quill holds F13 while you dictate or Sketch, so a Push to Mute keybind set to F13 (in Discord, for example) keeps your friends from hearing you prompt. Off by default.
+- Go ahead of games on the GPU, under More on the Dictation page. Cleanup no longer waits for the game's frames. It can freeze a recording or stream made on the same card, so it is off by default.
+- What's new: after an update, Quill opens once and shows the main changes, with switches for new features. Open it again under Settings → What's new.
 
 ### Changed
 

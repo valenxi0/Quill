@@ -13,6 +13,7 @@ import { DownloadRow, GpuNotice, selectedEngine, SpeechModelRow } from "./Speech
 import { TitleBar, useMaximized } from "./TitleBar";
 import { Button, Card, cx, Row, Switch } from "./ui";
 import { Vocabulary, VOCABULARY } from "./Vocabulary";
+import { WhatsNew } from "./WhatsNew";
 import { Writing, WRITING } from "./Writing";
 
 export interface Ctx {
@@ -66,6 +67,7 @@ export default function App() {
   const [pageId, setPageId] = useState<PageId | null>(null);
   const [query, setQuery] = useState("");
   const maximized = useMaximized();
+  const [news, setNews] = useState(false);
 
   useEffect(() => {
     api.animationsEnabled().then((on) => document.documentElement.classList.toggle("reduced-motion", !on));
@@ -75,6 +77,13 @@ export default function App() {
   useEffect(() => {
     if (state && pageId === null) setPageId(state.hasDictated ? "home" : "dictation");
   }, [state, pageId]);
+
+  // Once shown, it has been seen, however it is closed.
+  useEffect(() => {
+    if (!state?.settings.onboarded || state.settings.seenNews === state.news) return;
+    setNews(true);
+    save({ ...state.settings, seenNews: state.news });
+  }, [state, save]);
 
   if (!state || !pageId) {
     return (
@@ -115,6 +124,7 @@ export default function App() {
           )}
         </PageView>
       </div>
+      {news && <WhatsNew ctx={ctx} onClose={() => setNews(false)} />}
     </Frame>
   );
 }

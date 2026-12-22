@@ -250,3 +250,64 @@ export function paintShare(canvas: HTMLCanvasElement, share: number) {
     for (let y = 0; y < height; y++) if (inked(along < 1 ? 0.2 + 0.8 * along : 0.07, x, y)) g.fillRect(x, y, 1, 1);
   }
 }
+
+/** The app icon: a rounded tile with five bars cut out, as [center, half height]. */
+const TILE = { half: 23.5, corner: 11 };
+const BARS = [[-14, 5], [-7, 10], [0, 15], [7, 10], [14, 5]] as const;
+const BAR_WIDTH = 4;
+/** Drawn this much larger, in cells, so only its top left fits. */
+const LOGO_SCALE = 1.75;
+const LOGO_RISE_MS = 900;
+
+/** Below 0 inside a box with round corners, else how far away it is. */
+const fromBox = (x: number, y: number, halfWidth: number, halfHeight: number, corner: number) => {
+  const dx = Math.abs(x) - halfWidth + corner;
+  const dy = Math.abs(y) - halfHeight + corner;
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - corner;
+};
+
+function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
+  const { width, height } = canvas;
+  const g = canvas.getContext("2d");
+  if (!g || !width || !height) return;
+  const strength = 1 - (1 - risen) ** 3;
+  const image = g.createImageData(width, height);
+  const centerX = width - 11;
+  const centerY = height / 2 + 22;
+  const breath = Math.sin(t * 0.9);
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const x = px - centerX + 0.5;
+      const y = py - centerY + 0.5;
+      const [u, v] = [x / LOGO_SCALE, y / LOGO_SCALE];
+      if (BARS.some(([center, half]) => fromBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
+      const edge = fromBox(u, v, TILE.half, TILE.half, TILE.corner) * LOGO_SCALE;
+      const drift = Math.sin(x * 0.085 + t * 0.7) * 0.05 + Math.sin(x * 0.031 - t * 0.45 + y * 0.2) * 0.05;
+      const tone =
+        edge <= 0
+          ? // Fuller toward the bottom right.
+            0.7 + (x + y) * 0.003 + drift * 1.5 + breath * 0.09
+          : // The glow around the tile swells and sinks.
+            0.26 * Math.max(0, 1 - edge / (17 + breath * 5)) ** 1.6 + (edge < 14 ? drift * 0.5 : 0);
+      if (inked(tone * strength, px, py)) image.data.set([...inkFor(edge <= 0 ? tone + 0.12 : tone), 255], (py * width + px) * 4);
+    }
+  }
+  g.putImageData(image, 0, 0);
+}
+
+/** The app icon in dither, breathing until the returned function is called. */
+export function breatheLogo(canvas: HTMLCanvasElement) {
+  const cell = cellSize();
+  canvas.width = Math.floor(canvas.clientWidth / cell);
+  canvas.height = Math.floor(canvas.clientHeight / cell);
+  canvas.style.imageRendering = "pixelated";
+  if (isStill()) {
+    paintLogo(canvas, 1, 1);
+    return () => {};
+  }
+  const start = performance.now();
+  return onTick(() => {
+    const elapsed = performance.now() - start;
+    if (!document.hidden) paintLogo(canvas, elapsed / 1000, Math.min(1, elapsed / LOGO_RISE_MS));
+  });
+}

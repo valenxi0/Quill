@@ -19,7 +19,7 @@ export function Onboarding({ ctx }: { ctx: Ctx }) {
   const { capturingHotkey } = ctx.state;
   const finish = () => {
     if (capturingHotkey) api.cancelHotkeyCapture();
-    ctx.save({ ...ctx.state.settings, onboarded: true });
+    ctx.save({ ...ctx.state.settings, onboarded: true, seenNews: ctx.state.news });
   };
   const canContinue = step === 1 ? !capturingHotkey : step === 2 ? engineChosen : true;
   return (

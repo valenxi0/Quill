@@ -423,6 +423,8 @@ pub struct Settings {
     pub launch_at_login: bool,
     /// The first-run setup (shortcut, mode, engine) is finished.
     pub onboarded: bool,
+    /// The version whose "What's new" was last shown.
+    pub seen_news: String,
 }
 
 /// The shortcuts Settings can set.
@@ -435,6 +437,11 @@ pub enum ShortcutSlot {
 }
 
 impl Settings {
+    /// Whether to show what's new in `version`: once, and never on a new install.
+    pub fn has_news(&self, version: &str) -> bool {
+        self.onboarded && self.seen_news != version
+    }
+
     /// Why `hotkey` can't be the shortcut for `slot`, given the others.
     pub fn shortcut_problem(&self, slot: ShortcutSlot, hotkey: &Hotkey) -> Option<String> {
         let vd = &self.voice_dictation;
@@ -468,6 +475,7 @@ impl Default for Settings {
             sketch: SketchSettings::default(),
             launch_at_login: true,
             onboarded: false,
+            seen_news: String::new(),
         }
     }
 }
@@ -489,6 +497,16 @@ mod tests {
         assert_eq!(vd["language"], "auto");
         assert_eq!(vd["historyEnabled"], false);
         assert_eq!(vd["hotkey"]["vk"], 0x4D);
+    }
+
+    #[test]
+    fn news_shows_once_after_an_update_and_never_on_a_new_install() {
+        assert!(!Settings::default().has_news("0.4"));
+        let mut updated: Settings = serde_json::from_str(r#"{"onboarded":true}"#).unwrap();
+        assert!(updated.has_news("0.4"));
+        updated.seen_news = "0.4".into();
+        assert!(!updated.has_news("0.4"));
+        assert!(updated.has_news("0.5"));
     }
 
     #[test]

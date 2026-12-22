@@ -45,6 +45,7 @@ const settings: Settings = {
   enabled: true,
   launchAtLogin: true,
   onboarded: params.has("onboarded"),
+  seenNews: params.has("news") ? "" : "0.4",
   voiceDictation: {
     ...defaults,
     ...(shortcuts && { activationMode: "holdOrLock", hotkey: { vk: 0xa5, modifiers: 0 }, rawHotkey: { vk: 0x05, modifiers: 0 } }),
@@ -104,6 +105,7 @@ const state: UiState = {
   dictionaryHits: { a: 12, b: 3 },
   dictation: { phase: "idle", outcome: null, errorTitle: null, errorDetail: null, context: "general" },
   version: pkg.version,
+  news: "0.4",
   // ?update previews the banner with notes as GitHub sends them.
   update: params.has("update")
     ? { version: "0.4.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.4.0/Quill-Setup.exe)" }

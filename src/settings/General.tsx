@@ -5,6 +5,7 @@ import { api, LINKS, type HistoryRetention } from "../lib/api";
 import type { Ctx } from "./App";
 import { Group, More, type Setting } from "./setting";
 import { Button, CopyButton, Heading, Picker, Row, Sheet, ToggleRow } from "./ui";
+import { WhatsNew } from "./WhatsNew";
 
 const startAtLogin: Setting = {
   label: "Start at login",
@@ -26,6 +27,7 @@ const updates: Setting = {
     const { version, update, updating, updateError } = ctx.state;
     const [checking, setChecking] = useState(false);
     const [result, setResult] = useState<string>();
+    const [reading, setReading] = useState(false);
     const check = () => {
       setChecking(true);
       setResult(undefined);
@@ -37,9 +39,10 @@ const updates: Setting = {
     };
     return (
       <Row icon={ArrowsClockwise} label={`Quill ${version}`} detail={update ? `Quill ${update.version} is ready to install.` : result} warning={update && updateError}>
-        <Button kind="plain" onClick={() => api.openReleases()}>
+        <Button kind="plain" onClick={() => (update ? api.openReleases() : setReading(true))}>
           What's new
         </Button>
+        {reading && <WhatsNew ctx={ctx} onClose={() => setReading(false)} />}
         {update ? (
           <Button kind="primary" disabled={updating} onClick={() => api.installUpdate().catch(() => {})}>
             {updating ? "Updating…" : "Update"}

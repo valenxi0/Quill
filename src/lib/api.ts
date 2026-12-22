@@ -127,6 +127,8 @@ export interface Settings {
   sketch: SketchSettings;
   launchAtLogin: boolean;
   onboarded: boolean;
+  /** The version whose "What's new" was last shown. */
+  seenNews: string;
 }
 
 export type ModelState =
@@ -235,6 +237,8 @@ export interface UiState {
   dictionaryHits: Record<string, number>;
   dictation: DictationView;
   version: string;
+  /** The version "What's new" describes. */
+  news: string;
   update: UpdateInfo | null;
   updating: boolean;
   updateError: string | null;

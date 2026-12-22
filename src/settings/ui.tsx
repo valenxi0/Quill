@@ -319,8 +319,10 @@ export function Warning({ children }: { children: ReactNode }) {
 }
 
 /** A dialog over the window. */
-export function Sheet({ title, children, onClose, footer, width = 460 }: {
+export function Sheet({ title, header, children, onClose, footer, width = 460 }: {
   title: string;
+  /** Instead of the plain title. */
+  header?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   footer: ReactNode;
@@ -362,7 +364,7 @@ export function Sheet({ title, children, onClose, footer, width = 460 }: {
         style={{ width, animation: "pop-in 0.16s ease-out" }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <h2 className="px-5 pt-4 pb-3 text-[16px] font-semibold">{title}</h2>
+        {header ?? <h2 className="px-5 pt-4 pb-3 text-[16px] font-semibold">{title}</h2>}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-1">{children}</div>
         <div className="flex items-center justify-end gap-2 px-5 pt-3 pb-4">{footer}</div>
       </div>

@@ -50,6 +50,10 @@ impl Updates {
     }
 }
 
+/// The version `src/settings/WhatsNew.tsx` describes. Changing it shows that
+/// list once to everyone who updates.
+pub const NEWS: &str = "0.4";
+
 pub const RELEASES_URL: &str = "https://github.com/valenxi0/Quill/releases";
 
 /// Shown when the feed can't be read: the repo is private, so the check

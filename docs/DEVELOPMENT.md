@@ -63,7 +63,7 @@ Release builds check GitHub shortly after launch and once a day. The update feed
 
 ### Each release
 
-1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and refresh the workspace entries in `Cargo.lock`. The root workspace version controls the app version. Add a matching `## [version] - YYYY-MM-DD` entry to `docs/CHANGELOG.md`; the workflow uses it as the release notes.
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and refresh the workspace entries in `Cargo.lock`. The root workspace version controls the app version. Add a matching `## [version] - YYYY-MM-DD` entry to `docs/CHANGELOG.md`; the workflow uses it as the release notes. If people should hear about it in Quill, rewrite the short list in `src/settings/WhatsNew.tsx` and set `NEWS` in `src-tauri/src/updates.rs` to the new version: Quill then opens Settings once after the update and shows it.
 2. Commit, then tag and push:
    ```powershell
    git commit -am "Quill 0.2.0"
