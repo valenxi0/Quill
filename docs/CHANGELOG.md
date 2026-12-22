@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
+
 ## [0.3.2] - 2026-11-11
 
 ### Added

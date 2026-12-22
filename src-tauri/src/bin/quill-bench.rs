@@ -1,6 +1,7 @@
 //! `quill-bench [engineId…]`: benchmark installed engines over
 //! `%LOCALAPPDATA%\Quill\Eval\*.wav` + `.txt`, writing `%TEMP%\quill\bench.json`.
 //! `quill-bench --download assetId…`: fetch models through Quill's downloader.
+//! `quill-bench --segments <dir>`: wait after release by early-segment window.
 //! `quill-bench --hotwords <dir>`: Parakeet hotword experiment (see bench.rs).
 
 fn main() {
@@ -8,6 +9,14 @@ fn main() {
     if args.first().map(String::as_str) == Some("--s1") {
         if let Err(e) = quill_lib::bench::s1_speed() {
             eprintln!("{e}");
+        }
+        return;
+    }
+    #[cfg(feature = "sherpa")]
+    if args.first().map(String::as_str) == Some("--segments") {
+        if let Err(e) = quill_lib::bench::segments::run(&args[1..]) {
+            eprintln!("segments failed: {e}");
+            std::process::exit(1);
         }
         return;
     }

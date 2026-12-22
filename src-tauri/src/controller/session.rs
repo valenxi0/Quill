@@ -12,7 +12,7 @@ use quill_core::text::continuation::continuation;
 use quill_core::text::directive::Directive;
 use quill_core::settings::{level_for_app, CleanupLevel};
 use quill_core::state::{Action, Binding, Input, Phase};
-use quill_core::text::finish::{has_speech, peak, rms_dbfs, MIN_SPEECH_PEAK};
+use quill_core::text::finish::{has_speech, rms_dbfs};
 use quill_core::text::vocabulary::{app_terms_first, for_app, vocabulary_terms};
 
 use crate::audio::{AudioError, Recording};
@@ -322,23 +322,8 @@ impl Controller {
             return;
         }
         self.advance(s.generation, Phase::Recording, Phase::Transcribing);
-        let early = s.segmenter.committed() > 0;
-        let whole_tail = s.segmenter.tail(&samples);
-        let tail_range = samples.len() - whole_tail.len()..samples.len();
-        // The detector trims silence at both ends of the tail. Without it, a
-        // quiet tail after early segments is dropped.
-        let tail = match &speech {
-            Some(map) => map.crop(&tail_range).map(|r| &samples[r]),
-            None => (whole_tail.len() >= SAMPLE_RATE / 4 && peak(whole_tail) >= MIN_SPEECH_PEAK).then_some(whole_tail),
-        };
-        match tail {
-            Some(t) => {
-                let _ = s.worker.send(Job::Segment(t.to_vec()));
-            }
-            None if !early => {
-                let _ = s.worker.send(Job::Segment(whole_tail.to_vec()));
-            }
-            None => {}
+        if let Some(range) = s.segmenter.last_piece(&samples, speech.as_ref()) {
+            let _ = s.worker.send(Job::Segment(samples[range].to_vec()));
         }
         let _ = s.worker.send(Job::Finish { stopped, audio_seconds, rms_dbfs: rms_dbfs(&samples) });
     }

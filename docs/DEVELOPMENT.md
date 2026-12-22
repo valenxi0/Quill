@@ -105,6 +105,20 @@ The dark installer lives in `src-tauri/windows`:
 
 `scripts/make-eval-set.ps1` writes 12 synthetic clips with transcripts to `%LOCALAPPDATA%\Quill\Eval`. Add `name.wav` and `name.txt` pairs to test your own recordings. `quill-bench [engineId…]` runs every installed engine through recognition, cleanup, and clipboard delivery. It writes results to `%TEMP%\quill\bench.json`. Keep recordings and generated reports outside the repository.
 
+### Early segments
+
+While you talk, Quill recognizes finished stretches so that little is left after release. Once 8 s are waiting, it cuts at the longest pause in the last 5 s. `quill-bench --segments <dir> [--windows min/search,…] [--shard i/n]` replays recordings as if they were being spoken and reports the wait after release and the word differences from the reference texts. Shards can run together for accuracy; measure waits alone.
+
+Measured 2026-12-22 against another app's transcripts, which are a reference and not the truth. Accuracy is over 93 recordings of 8 to 130 s (6,626 words), waits over 31 of them on the CPU:
+
+| Cut after / search | Words that differ | Mean wait | 90th percentile | Worst |
+|---|---|---|---|---|
+| 12 s / 6 s (before) | 10.29% | 0.79 s | 1.05 s | 1.48 s |
+| 8 s / 5 s | 9.93% | 0.56 s | 0.82 s | 1.02 s |
+| 10 s / 5 s | 10.75% | not timed | | |
+
+The accuracy differences are small enough to be chance; read them as "no worse".
+
 ### Parakeet hotwords
 
 With Vocabulary, "Listen for these terms" on (`vocabularyBoost`, off by default), Parakeet gets the dictation's vocabulary terms as sherpa-onnx hotwords. Terms for the target app come first (Whisper keeps entry order, since it drops the start of a long prompt), terms with characters the model cannot spell are dropped, and at most 26 are passed, the largest list measured. Hotwords need modified beam search, so while the switch is on and any vocabulary term is active, Parakeet is rebuilt for beam search on its next use and stays that way until the switch goes off or the idle unload. That holds for every app, including apps where no term applies: one decision for all apps avoids rebuilding the recognizer when you move between them. With the switch off it never leaves greedy search. If hotwords cannot start (no ASCII path to `bpe.vocab`, or beam search fails to load), Parakeet stays greedy and the Vocabulary page shows "Not available on this PC".

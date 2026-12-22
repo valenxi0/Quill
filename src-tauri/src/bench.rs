@@ -18,6 +18,9 @@ use serde::Serialize;
 use crate::engines::{EngineHost, TranscribeRequest, Transcript};
 use crate::models::ModelManager;
 
+#[cfg(feature = "sherpa")]
+pub mod segments;
+
 /// Read a PCM16 or float32 WAV as 16 kHz mono.
 pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -55,6 +58,23 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     Err("no data chunk".into())
 }
 
+/// Every `name.wav` in `dir` with its `name.txt`: name, samples, reference.
+fn load_pairs(dir: &Path) -> Result<Vec<(String, Vec<f32>, String)>, String> {
+    let mut wavs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+        .collect();
+    wavs.sort();
+    let mut out = Vec::new();
+    for wav in wavs {
+        let Ok(reference) = std::fs::read_to_string(wav.with_extension("txt")) else { continue };
+        let name = wav.file_stem().unwrap().to_string_lossy().into_owned();
+        out.push((name, read_wav(&wav)?, reference.trim().trim_start_matches('\u{feff}').to_string()));
+    }
+    Ok(out)
+}
+
 fn words(s: &str) -> Vec<String> {
     s.split_whitespace()
         .map(|w| w.chars().filter(|c| c.is_alphanumeric() || *c == '\'').collect::<String>().to_lowercase())
@@ -64,10 +84,16 @@ fn words(s: &str) -> Vec<String> {
 
 /// Word error rate by edit distance over normalized words.
 pub fn wer(reference: &str, hypothesis: &str) -> f64 {
-    let (r, h) = (words(reference), words(hypothesis));
-    if r.is_empty() {
-        return if h.is_empty() { 0.0 } else { 1.0 };
+    let (errors, of) = word_errors(reference, hypothesis);
+    if of == 0 {
+        return if errors == 0 { 0.0 } else { 1.0 };
     }
+    errors as f64 / of as f64
+}
+
+/// Edit distance over normalized words, and the reference's word count.
+pub fn word_errors(reference: &str, hypothesis: &str) -> (usize, usize) {
+    let (r, h) = (words(reference), words(hypothesis));
     let mut prev: Vec<usize> = (0..=h.len()).collect();
     for (i, rw) in r.iter().enumerate() {
         let mut cur = vec![i + 1; h.len() + 1];
@@ -76,7 +102,17 @@ pub fn wer(reference: &str, hypothesis: &str) -> f64 {
         }
         prev = cur;
     }
-    prev[h.len()] as f64 / r.len() as f64
+    (prev[h.len()], r.len())
+}
+
+/// Write a report to `%TEMP%\quill`, outside the repository.
+fn write_report(name: &str, report: &serde_json::Value) -> Result<(), String> {
+    let dir = std::env::temp_dir().join("quill");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    std::fs::write(&path, serde_json::to_vec_pretty(report).unwrap()).map_err(|e| e.to_string())?;
+    println!("wrote {}", path.display());
+    Ok(())
 }
 
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -386,23 +422,8 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let load = |dir: &Path| -> Result<Vec<(String, Vec<f32>, String)>, String> {
-        let mut wavs: Vec<PathBuf> = std::fs::read_dir(dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-            .collect();
-        wavs.sort();
-        let mut out = Vec::new();
-        for wav in wavs {
-            let Ok(reference) = std::fs::read_to_string(wav.with_extension("txt")) else { continue };
-            let name = wav.file_stem().unwrap().to_string_lossy().into_owned();
-            out.push((name, read_wav(&wav)?, reference.trim().trim_start_matches('\u{feff}').to_string()));
-        }
-        Ok(out)
-    };
-    let standard = load(&crate::paths::eval_dir())?;
-    let term_clips = load(&terms_dir)?;
+    let standard = load_pairs(&crate::paths::eval_dir())?;
+    let term_clips = load_pairs(&terms_dir)?;
     let terms: Vec<String> = std::fs::read_to_string(terms_dir.join("terms.txt"))
         .map_err(|e| format!("terms.txt: {e}"))?
         .lines()

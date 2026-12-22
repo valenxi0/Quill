@@ -1,13 +1,16 @@
 //! Early segments for long dictations, and the pause-aware splitter
 //! (section 4.4). All sample counts are at 16 kHz mono.
 
-use crate::text::finish::rms;
+use std::ops::Range;
+
+use crate::speech::SpeechMap;
+use crate::text::finish::{peak, rms, MIN_SPEECH_PEAK};
 
 pub const SAMPLE_RATE: usize = 16_000;
 /// Uncommitted audio needed before looking for a cut.
-pub const EARLY_MIN_SECONDS: f32 = 12.0;
+pub const EARLY_MIN_SECONDS: f32 = 8.0;
 /// How far back from the end to look for a pause.
-pub const PAUSE_SEARCH_SECONDS: f32 = 6.0;
+pub const PAUSE_SEARCH_SECONDS: f32 = 5.0;
 const WINDOW: usize = SAMPLE_RATE * 400 / 1000;
 const HOP: usize = SAMPLE_RATE / 10;
 const QUIET_RMS: f32 = 0.012;
@@ -35,24 +38,37 @@ pub fn find_pause(samples: &[f32]) -> Option<usize> {
 }
 
 /// Decides where to cut committed pieces off a growing recording.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct EarlySegmenter {
     committed: usize,
+    min_seconds: f32,
+    search_seconds: f32,
+}
+
+impl Default for EarlySegmenter {
+    fn default() -> Self {
+        Self::with_windows(EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS)
+    }
 }
 
 impl EarlySegmenter {
+    /// Other windows than the shipped ones, for the benchmark.
+    pub fn with_windows(min_seconds: f32, search_seconds: f32) -> Self {
+        Self { committed: 0, min_seconds, search_seconds }
+    }
+
     pub fn committed(&self) -> usize {
         self.committed
     }
 
     /// Called about once a second with the whole recording so far. Returns
     /// the sample range of a newly committed piece, if there is one.
-    pub fn poll(&mut self, samples: &[f32]) -> Option<std::ops::Range<usize>> {
+    pub fn poll(&mut self, samples: &[f32]) -> Option<Range<usize>> {
         let pending = samples.len().saturating_sub(self.committed);
-        if (pending as f32) < EARLY_MIN_SECONDS * SAMPLE_RATE as f32 {
+        if (pending as f32) < self.min_seconds * SAMPLE_RATE as f32 {
             return None;
         }
-        let search = (PAUSE_SEARCH_SECONDS * SAMPLE_RATE as f32) as usize;
+        let search = (self.search_seconds * SAMPLE_RATE as f32) as usize;
         let from = samples.len() - search.min(pending);
         let cut = from + find_pause(&samples[from..])?;
         let range = self.committed..cut;
@@ -64,11 +80,24 @@ impl EarlySegmenter {
     pub fn tail<'a>(&self, samples: &'a [f32]) -> &'a [f32] {
         &samples[self.committed.min(samples.len())..]
     }
+
+    /// The part of the tail to recognize at release. The speech map trims
+    /// silence at both ends; without it, a quiet tail after early segments
+    /// is dropped. With no early segments there is always something.
+    pub fn last_piece(&self, samples: &[f32], speech: Option<&SpeechMap>) -> Option<Range<usize>> {
+        let tail = self.tail(samples);
+        let range = samples.len() - tail.len()..samples.len();
+        let piece = match speech {
+            Some(map) => map.crop(&range),
+            None => (tail.len() >= SAMPLE_RATE / 4 && peak(tail) >= MIN_SPEECH_PEAK).then(|| range.clone()),
+        };
+        piece.or_else(|| (self.committed == 0).then_some(range))
+    }
 }
 
 /// Split into pieces of at most `max_seconds`, cutting each at a pause in its
 /// last third, or hard-cutting at the maximum.
-pub fn split(samples: &[f32], max_seconds: f32) -> Vec<std::ops::Range<usize>> {
+pub fn split(samples: &[f32], max_seconds: f32) -> Vec<Range<usize>> {
     let max = (max_seconds * SAMPLE_RATE as f32) as usize;
     let mut out = Vec::new();
     let mut start = 0;
@@ -121,21 +150,37 @@ mod tests {
     }
 
     #[test]
-    fn early_segments_wait_for_twelve_seconds_and_a_pause() {
+    fn early_segments_wait_for_eight_seconds_and_a_pause() {
         let mut seg = EarlySegmenter::default();
-        let mut s = tone(8.0, 0.3);
+        let mut s = tone(4.0, 0.3);
         assert_eq!(seg.poll(&s), None);
         s.extend(silence(0.5));
         s.extend(tone(3.4, 0.3));
-        assert_eq!(seg.poll(&s), None, "still under 12 s");
+        assert_eq!(seg.poll(&s), None, "still under 8 s");
         s.extend(tone(0.2, 0.3));
         let r = seg.poll(&s).expect("cut at the pause");
         assert_eq!(r.start, 0);
-        assert!(r.end > 8 * SAMPLE_RATE && r.end < (8.5 * SAMPLE_RATE as f32) as usize);
+        assert!(r.end > 4 * SAMPLE_RATE && r.end < (4.5 * SAMPLE_RATE as f32) as usize);
         assert_eq!(seg.tail(&s).len(), s.len() - r.end);
         // Without a pause, nothing is cut, however long it gets.
         let mut seg = EarlySegmenter::default();
         assert_eq!(seg.poll(&tone(20.0, 0.3)), None);
+    }
+
+    #[test]
+    fn last_piece_is_trimmed_and_only_dropped_after_early_segments() {
+        let quiet = silence(3.0);
+        let mut speech = SpeechMap::default();
+        let fresh = EarlySegmenter::default();
+        assert_eq!(fresh.last_piece(&quiet, Some(&speech)), Some(0..quiet.len()), "nothing else to recognize");
+        assert_eq!(fresh.last_piece(&quiet, None), Some(0..quiet.len()));
+        let cut = EarlySegmenter { committed: SAMPLE_RATE, ..Default::default() };
+        assert_eq!(cut.last_piece(&quiet, Some(&speech)), None);
+        assert_eq!(cut.last_piece(&quiet, None), None);
+        speech.push(SAMPLE_RATE * 3 / 2..SAMPLE_RATE * 2);
+        let r = cut.last_piece(&quiet, Some(&speech)).unwrap();
+        assert!(r.start > SAMPLE_RATE && r.end < quiet.len(), "{r:?}");
+        assert_eq!(cut.last_piece(&tone(3.0, 0.3), None), Some(SAMPLE_RATE..3 * SAMPLE_RATE));
     }
 
     #[test]
