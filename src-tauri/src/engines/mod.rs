@@ -227,13 +227,17 @@ impl EngineHost {
         Ok((f(c.as_mut()), access))
     }
 
-    /// Load everything `engine` needs.
+    /// Load everything `engine` needs, side by side.
     pub fn warm(&self, engine: EngineId) -> Result<(), String> {
-        self.with_recognizer(engine, |_| ())?;
-        if engine.info().has_cleanup {
-            self.with_cleaner(|_| ())?;
-        }
-        Ok(())
+        std::thread::scope(|s| {
+            let cleaner = engine.info().has_cleanup.then(|| s.spawn(|| self.with_cleaner(|_| ())));
+            self.with_recognizer(engine, |_| ())?;
+            match cleaner.map(|c| c.join()) {
+                Some(Ok(loaded)) => loaded.map(|_| ()),
+                Some(Err(panic)) => std::panic::resume_unwind(panic),
+                None => Ok(()),
+            }
+        })
     }
 
     /// Unload everything if idle long enough. Returns whether it did.
@@ -310,6 +314,26 @@ mod cleanup_eval;
 #[cfg(all(test, feature = "sherpa"))]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs the installed Parakeet and S1-mini weights"]
+    fn load_timing() {
+        let models = ModelManager::new(crate::paths::models_dir(), || {});
+        // The first round fills Windows' file cache.
+        for round in 0..3 {
+            let host = EngineHost::new(models.clone(), 8);
+            let start = Instant::now();
+            host.with_recognizer(EngineId::ParakeetS1, |_| ()).unwrap();
+            let recognizer = start.elapsed();
+            host.with_cleaner(|_| ()).unwrap();
+            let one_by_one = start.elapsed();
+            host.unload_all();
+            let host = EngineHost::new(models.clone(), 8);
+            let start = Instant::now();
+            host.warm(EngineId::ParakeetS1).unwrap();
+            println!("round {round}: recognizer {recognizer:?}, one by one {one_by_one:?}, side by side {:?}", start.elapsed());
+        }
+    }
 
     #[test]
     #[ignore = "needs the installed Parakeet weights"]

@@ -140,6 +140,11 @@ pub fn run() {
                 updates::spawn_checker(handle.clone());
             }
 
+            // The first dictation shouldn't wait for the models.
+            if settings.enabled && settings.onboarded {
+                controller.warm_selected();
+            }
+
             match launch::command_from_args(&args) {
                 Some(cmd) => controller.command(cmd),
                 // Until setup is finished, Settings opens even at login.
