@@ -8,7 +8,7 @@
 
 ### Changed
 
-- Settings has a new look: black glass, and five pages. Home shows your week, recent dictations and where you talk. Dictation, Writing and Settings keep rarely used options under More, which says how many you changed. With Windows' "Transparency effects" off, the window is solid black.
+- Settings has a new look: black-tinted glass that shows a blur of what is behind it, and five pages. Home shows your week, recent dictations and where you talk. Dictation, Writing and Settings keep rarely used options under More, which says how many you changed. With Windows' "Transparency effects" off, the window is solid black.
 - Ctrl+K searches every setting and shows its control in the results, so you can change it there.
 - Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
 - Cleanup is up to about twice as fast on a GPU, most of all for long dictations. S1-mini writes the same text; Quill checks several words at a time instead of one.

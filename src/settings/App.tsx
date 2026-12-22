@@ -155,7 +155,7 @@ function Sidebar({ ctx, page, onPage, query, onQuery }: {
   const { enabled } = state.settings;
   const status = !enabled ? "Off" : state.status.kind !== "ready" || state.status.hotkeyProblem ? "Needs attention" : state.status.engineLoading ? "Loading…" : "Ready";
   return (
-    <nav aria-label="Settings pages" className="flex w-[204px] shrink-0 flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-2.5">
+    <nav aria-label="Settings pages" className="flex w-[204px] shrink-0 [--color-text-2:#e2e4ec] flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-2.5">
       <SearchField query={query} onQuery={onQuery} />
       {PAGES.map((p) => (
         <NavItem key={p.id} icon={p.icon} title={p.title} selected={p.id === page} onClick={() => onPage(p.id)} />

@@ -3,14 +3,15 @@
 :root {
   color-scheme: dark;
   /* Settings is a sheet of black glass. Windows blurs what is behind the
-     window, --bg tints it nearly black whatever the wallpaper, --wash lights it
-     blue, and every other surface is a thin veil on top. */
-  --bg: rgb(5 6 9 / 0.86);
+     window, --bg tints it black, --wash lights it blue, and every other surface
+     is a thin veil on top. A darker --bg hides the glass; a lighter one makes
+     gray text hard to read over a white window. */
+  --bg: rgb(5 6 9 / 0.55);
   --wash:
-    radial-gradient(60% 34% at 0% 62%, rgb(45 84 220 / 0.26), transparent),
-    radial-gradient(46% 30% at 8% 100%, rgb(45 84 220 / 0.34), transparent),
-    linear-gradient(118deg, transparent 44%, rgb(58 92 220 / 0.2) 60%, transparent 76%),
-    radial-gradient(26% 46% at 100% 12%, rgb(45 84 220 / 0.24), transparent);
+    radial-gradient(60% 34% at 0% 62%, rgb(45 84 220 / 0.14), transparent),
+    radial-gradient(46% 30% at 8% 100%, rgb(45 84 220 / 0.18), transparent),
+    linear-gradient(118deg, transparent 44%, rgb(58 92 220 / 0.12) 60%, transparent 76%),
+    radial-gradient(26% 46% at 100% 12%, rgb(45 84 220 / 0.14), transparent);
   --panel: rgb(0 0 0 / 0.3);
   --card: rgb(255 255 255 / 0.043);
   --hairline: rgb(255 255 255 / 0.09);
@@ -22,7 +23,7 @@
   --lit: rgb(111 141 255 / 0.12);
   --sheet: #121319;
   --text: #f4f4f5;
-  --text-2: #b6b9c4;
+  --text-2: #cbced8;
   --accent: #4b74ff;
   --accent-soft: rgb(75 116 255 / 0.2);
   /* Icons and marks: the accent, light enough to read on black. */
