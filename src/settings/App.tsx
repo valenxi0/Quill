@@ -1,12 +1,11 @@
 // The Settings window: a title bar, the sidebar with search, and one page.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FunctionComponent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FunctionComponent, type ReactNode } from "react";
 import { BookOpenText, GearSix, House, MagnifyingGlass, Microphone, Power, TextAa, Warning as WarningIcon, type Icon } from "@phosphor-icons/react";
 import { api, on, type Settings, type UiState, type VoiceDictation } from "../lib/api";
 import { Dictation, DICTATION } from "./Dictation";
 import { setSwell } from "./dither";
 import { General, GENERAL } from "./General";
 import { Home } from "./Home";
-import { lensFilter } from "./lens";
 import { Onboarding } from "./Onboarding";
 import { useRowLight } from "./rowLight";
 import { SearchResults, type SearchPage } from "./setting";
@@ -137,39 +136,11 @@ function PageView({ title, query, children }: { title: string; query: string; ch
   }, [query]);
   return (
     <main className="relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[9px] border border-hairline bg-panel">
-      <div className="page-head rim">
-        <Lens />
-        <h1 className="px-3.5 py-[9px] text-[18px] leading-6 font-semibold">{title}</h1>
-      </div>
       <div ref={scroller} data-page className="page-body flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto *:shrink-0">
+        <h1 className="page-head rim px-3.5 py-[9px] text-[18px] leading-6 font-semibold">{title}</h1>
         {children}
       </div>
     </main>
-  );
-}
-
-/** The glass of the floating page title. */
-function Lens() {
-  const id = `lens${useId().replace(/\W/g, "")}`;
-  const glass = useRef<HTMLDivElement>(null);
-  const [filter, setFilter] = useState("");
-  useEffect(() => {
-    const box = glass.current!;
-    const resize = new ResizeObserver(() => {
-      if (box.offsetWidth > 0) setFilter(lensFilter(id, box.offsetWidth, box.offsetHeight));
-    });
-    resize.observe(box);
-    return () => resize.disconnect();
-  }, [id]);
-  return (
-    <>
-      <svg aria-hidden="true" className="absolute h-0 w-0" dangerouslySetInnerHTML={{ __html: filter }} />
-      <div
-        ref={glass}
-        className="lens absolute inset-0 -z-10 rounded-[inherit] bg-[rgb(10_12_20/0.45)] shadow-[0_6px_18px_rgb(0_0_0/0.4),inset_0_0_12px_rgb(255_255_255/0.06)]"
-        style={{ backdropFilter: filter ? `url(#${id}) saturate(1.4)` : "blur(5px)" }}
-      />
-    </>
   );
 }
 

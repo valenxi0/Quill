@@ -144,39 +144,26 @@ button {
     linear-gradient(#000 0 0);
 }
 
-/* The page title floats over the page, which slides under it. */
 .page-head {
-  position: absolute;
-  z-index: 3;
-  top: 10px;
-  left: 16px;
-  right: 16px;
-  height: 42px;
+  position: relative;
   border-radius: 14px;
-  isolation: isolate;
+  background: rgb(10 12 20 / 0.45);
+  box-shadow:
+    0 6px 18px rgb(0 0 0 / 0.4),
+    inset 0 0 12px rgb(255 255 255 / 0.06);
 }
 .page-body {
-  padding: 66px 16px 20px;
-  scroll-padding-top: 62px;
+  padding: 10px 16px 20px;
+  scroll-padding-top: 10px;
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .rim::after,
-  .page-head > .lens {
+  .rim::after {
     display: none;
   }
   .page-head {
-    position: relative;
-    inset: auto;
-    height: 55px;
-    flex: none;
-    border-bottom: 1px solid var(--hairline);
-    border-radius: 0;
-    padding: 6px;
-  }
-  .page-body {
-    padding-top: 16px;
-    scroll-padding-top: 8px;
+    background: none;
+    box-shadow: 0 0 0 1px var(--hairline);
   }
 }
 
