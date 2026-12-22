@@ -3,8 +3,14 @@
 :root {
   color-scheme: dark;
   /* Settings is a sheet of black glass. Windows blurs what is behind the
-     window, --bg tints it, and every other surface is a thin veil on top. */
-  --bg: rgb(5 6 9 / 0.66);
+     window, --bg tints it nearly black whatever the wallpaper, --wash lights it
+     blue, and every other surface is a thin veil on top. */
+  --bg: rgb(5 6 9 / 0.86);
+  --wash:
+    radial-gradient(60% 34% at 0% 62%, rgb(45 84 220 / 0.26), transparent),
+    radial-gradient(46% 30% at 8% 100%, rgb(45 84 220 / 0.34), transparent),
+    linear-gradient(118deg, transparent 44%, rgb(58 92 220 / 0.2) 60%, transparent 76%),
+    radial-gradient(26% 46% at 100% 12%, rgb(45 84 220 / 0.24), transparent);
   --panel: rgb(0 0 0 / 0.3);
   --card: rgb(255 255 255 / 0.043);
   --hairline: rgb(255 255 255 / 0.09);
@@ -31,6 +37,7 @@
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --bg: #090909;
+    --wash: none;
     --panel: #151516;
     --card: #1b1b1c;
     --hairline: #2c2c2e;
@@ -73,12 +80,22 @@
 /* The row under the pointer, or the one holding keyboard focus. */
 @custom-variant lit (&:is([data-lit], [data-lit] *));
 
+body {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* The floating windows are sized in rem at 13px. */
+html:has(> body.overlay),
+body.overlay {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 html,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.4;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -86,7 +103,7 @@ body {
 }
 
 body:not(.overlay) {
-  background: var(--bg);
+  background: var(--wash), var(--bg);
 }
 
 h1,

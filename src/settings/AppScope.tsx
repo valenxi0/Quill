@@ -25,11 +25,15 @@ export function AppIcon({ app }: { app: KnownApp }) {
   if (source) {
     return <img src={source} alt="" onError={() => setFailed((items) => [...items, source])} className="h-[22px] w-[22px] shrink-0 object-contain" />;
   }
+  const hue = [...app.exe.toLowerCase()].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 0);
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[22px] w-[22px] shrink-0 text-text-2" fill="none" stroke="currentColor" strokeWidth="1.5">
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <path d="M3 9h18M6 6.5h1m2 0h1" />
-    </svg>
+    <span
+      aria-hidden="true"
+      style={{ background: `hsl(${hue} 70% 86%)` }}
+      className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] text-[12px] leading-none font-semibold text-[#17191d]"
+    >
+      {app.name.charAt(0).toUpperCase()}
+    </span>
   );
 }
 
