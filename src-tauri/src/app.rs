@@ -15,12 +15,11 @@ use quill_core::state::{Input, Phase};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::controller::{Controller, DictationView};
+use crate::controller::{Controller, DictationView, NotReady};
 use crate::engines::EngineHost;
 use crate::models::ModelManager;
 use crate::platform::hotkey::{now_ms, HookEvent, HotkeyHook};
 use crate::platform::mouse::ButtonHook;
-use crate::platform::system::{microphone_permission, MicPermission};
 use crate::shell::Shell;
 use crate::stores::Stores;
 use crate::{overlay, tray};
@@ -183,40 +182,36 @@ impl Quill {
             warm_error: self.controller.warm_error.lock().clone(),
             hotwords_unavailable: self.engines.hotwords_unavailable(),
         };
-        if !settings.enabled {
-            return base("off", "gray", "Quill is off".into(), "Turn Quill on to dictate with your shortcut.".into());
-        }
-        if !EngineHost::supports(vd.engine) {
-            return base(
+        match self.controller.not_ready() {
+            Some(NotReady::Off) => {
+                base("off", "gray", "Quill is off".into(), "Turn Quill on to dictate with your shortcut.".into())
+            }
+            Some(NotReady::Unsupported) => base(
                 "unsupported",
                 "yellow",
                 format!("{} is not available in this build", info.title),
                 "Pick another engine below.".into(),
-            );
+            ),
+            Some(NotReady::ModelsMissing(assets)) => {
+                let titles: Vec<&str> = assets.into_iter().map(|a| asset(a).title).collect();
+                base(
+                    "modelsMissing",
+                    "yellow",
+                    format!("{} is not downloaded", info.title),
+                    format!("Download {} below, or pick another engine.", titles.join(" and ")),
+                )
+            }
+            Some(NotReady::MicDenied) => {
+                base("micDenied", "orange", "Microphone access is off for Quill".into(), MIC_DENIED_DETAIL.into())
+            }
+            Some(NotReady::MicUnavailable) => {
+                base("micUnavailable", "orange", "No microphone available".into(), MIC_UNAVAILABLE_DETAIL.into())
+            }
+            None => Status {
+                engine_loaded: self.engines.recognizer_loaded(vd.engine),
+                ..base("ready", "green", format!("Ready · {}", vd.hotkey.display()), vd.activation_mode.detail().into())
+            },
         }
-        let missing: Vec<&str> = self.models.missing(vd.engine).into_iter().map(|a| asset(a).title).collect();
-        if !missing.is_empty() {
-            return base(
-                "modelsMissing",
-                "yellow",
-                format!("{} is not downloaded", info.title),
-                format!("Download {} below, or pick another engine.", missing.join(" and ")),
-            );
-        }
-        if microphone_permission() == MicPermission::Denied {
-            return base("micDenied", "orange", "Microphone access is off for Quill".into(), MIC_DENIED_DETAIL.into());
-        }
-        if !crate::audio::has_input_device() {
-            return base("micUnavailable", "orange", "No microphone available".into(), MIC_UNAVAILABLE_DETAIL.into());
-        }
-        let mut s = base(
-            "ready",
-            "green",
-            format!("Ready · {}", vd.hotkey.display()),
-            vd.activation_mode.detail().into(),
-        );
-        s.engine_loaded = self.engines.recognizer_loaded(vd.engine);
-        s
     }
 
     pub fn ui_state(&self) -> UiState {

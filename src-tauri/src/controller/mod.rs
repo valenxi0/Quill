@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use quill_core::context::AppContext;
-use quill_core::engines::EngineId;
+use quill_core::engines::{AssetId, EngineId};
 use quill_core::errors::DictationError;
 use quill_core::pipeline::Recipe;
 use quill_core::segments::EarlySegmenter;
@@ -55,6 +55,16 @@ impl Default for DictationView {
     fn default() -> Self {
         Self { phase: Phase::Idle, outcome: None, error_title: None, error_detail: None, context: AppContext::General }
     }
+}
+
+/// Why a dictation can't start.
+pub enum NotReady {
+    Off,
+    /// This build can't run the selected engine.
+    Unsupported,
+    ModelsMissing(Vec<AssetId>),
+    MicDenied,
+    MicUnavailable,
 }
 
 struct Session {

@@ -16,13 +16,13 @@ use quill_core::state::{Action, Binding, Input, Phase};
 use quill_core::text::vocabulary::{app_terms_first, for_app, vocabulary_terms};
 
 use crate::audio::{AudioError, Recording};
-use crate::engines::TranscribeRequest;
+use crate::engines::{EngineHost, TranscribeRequest};
 use crate::platform::spelling;
 use crate::platform::system::{microphone_permission, MicPermission};
 use crate::platform::target;
 use crate::vad::Vad;
 
-use super::{Controller, DictationView, Job, Preview, Session, SessionConfig};
+use super::{Controller, DictationView, Job, NotReady, Preview, Session, SessionConfig};
 
 impl Controller {
     pub fn on_hotkey(self: &Arc<Self>, input: Input, binding: Option<Binding>, at: u64) -> Option<u64> {
@@ -81,23 +81,40 @@ impl Controller {
     }
 
     /// The first error that stops a dictation from starting, if any.
-    pub fn readiness_error(&self) -> Option<DictationError> {
+    /// The first thing that keeps a dictation from starting.
+    pub fn not_ready(&self) -> Option<NotReady> {
         let settings = self.stores.settings.get();
         if !settings.enabled {
-            return Some(DictationError::FeatureOff);
+            return Some(NotReady::Off);
         }
-        let info = settings.voice_dictation.engine.info();
-        let missing = self.models.missing(settings.voice_dictation.engine).len();
-        if missing > 0 {
-            return Some(DictationError::ModelMissing { engine: info.title.to_string(), downloads: missing });
+        let engine = settings.voice_dictation.engine;
+        if !EngineHost::supports(engine) {
+            return Some(NotReady::Unsupported);
+        }
+        let missing = self.models.missing(engine);
+        if !missing.is_empty() {
+            return Some(NotReady::ModelsMissing(missing));
         }
         if microphone_permission() == MicPermission::Denied {
-            return Some(DictationError::MicrophoneDenied);
+            return Some(NotReady::MicDenied);
         }
         if !crate::audio::has_input_device() {
-            return Some(DictationError::MicrophoneUnavailable);
+            return Some(NotReady::MicUnavailable);
         }
         None
+    }
+
+    fn readiness_error(&self) -> Option<DictationError> {
+        let engine = self.stores.settings.get().voice_dictation.engine.info().title;
+        Some(match self.not_ready()? {
+            NotReady::Off => DictationError::FeatureOff,
+            NotReady::Unsupported => DictationError::ModelLoadFailed { message: format!("{engine} is not available in this build.") },
+            NotReady::ModelsMissing(assets) => {
+                DictationError::ModelMissing { engine: engine.to_string(), downloads: assets.len() }
+            }
+            NotReady::MicDenied => DictationError::MicrophoneDenied,
+            NotReady::MicUnavailable => DictationError::MicrophoneUnavailable,
+        })
     }
 
     pub fn start(self: &Arc<Self>) {
