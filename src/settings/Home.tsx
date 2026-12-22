@@ -128,20 +128,24 @@ function Empty({ children }: { children: ReactNode }) {
 
 const SHADES = ["bg-fill", "bg-accent/30", "bg-accent/55", "bg-accent/80", "bg-[#8ea8ff]"];
 
-/** The last 15 weeks, a square per day. */
+/** The last year, a square per day. A narrow window drops the oldest weeks. */
 function Streak({ insights: i }: { insights: Insights }) {
   const most = Math.max(1, ...i.heatmap.map((d) => d.words));
   const shade = (words: number) => SHADES[Math.ceil((words / most) * (SHADES.length - 1))];
   return (
     <Card>
-      <div className="grid grid-flow-col grid-rows-7 gap-[3px] px-5 py-4" style={{ gridAutoColumns: "1fr" }}>
-        {i.heatmap.map((d) => (
-          <span
-            key={d.date}
-            title={d.future ? undefined : `${monthDay(d.date)}: ${d.words} words`}
-            className={cx("h-2.5 rounded-[2px]", d.future ? "opacity-0" : shade(d.words))}
-          />
-        ))}
+      <div className="px-5 py-4">
+        <div className="flex w-fit max-w-[calc(round(down,100%+3px,12px)-3px)] justify-end overflow-hidden">
+          <div className="grid shrink-0 auto-cols-[9px] grid-flow-col grid-rows-[repeat(7,9px)] gap-[3px]">
+            {i.heatmap.map((d) => (
+              <span
+                key={d.date}
+                title={d.future ? undefined : `${monthDay(d.date)}: ${d.words} words`}
+                className={cx("rounded-[2px]", d.future ? "opacity-0" : shade(d.words))}
+              />
+            ))}
+          </div>
+        </div>
       </div>
       <Facts
         facts={[

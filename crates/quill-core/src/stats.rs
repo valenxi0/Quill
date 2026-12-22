@@ -242,9 +242,9 @@ impl Stats {
             .unwrap_or_default();
         apps.sort_by(|a, b| b.words.cmp(&a.words));
 
-        // 15 weeks, Monday-first, ending with the current week.
-        let first = monday - Duration::weeks(14);
-        let heatmap: Vec<HeatCell> = (0..15 * 7)
+        // 53 weeks, Monday-first, ending with the current week.
+        let first = monday - Duration::weeks(52);
+        let heatmap: Vec<HeatCell> = (0..53 * 7)
             .map(|i| {
                 let date = first + Duration::days(i);
                 let words = self.day(date).map_or(0, |d| d.words);
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(i.total_words, 82);
         assert_eq!(i.since.as_deref(), Some("2026-09-20"));
         assert_eq!(i.apps[0].words, 82);
-        assert_eq!(i.heatmap.len(), 105);
+        assert_eq!(i.heatmap.len(), 53 * 7);
         assert_eq!(i.heatmap.iter().filter(|c| c.future).count(), 2);
         assert_eq!(i.current_streak, 0);
         assert_eq!(i.longest_streak, 2);

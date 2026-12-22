@@ -129,16 +129,16 @@ function microphones(saved: SavedDevice | null, avoid: boolean): Microphones {
 const today = new Date();
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monday = new Date(today);
-monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 14 * 7);
+monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 52 * 7);
 const insights: Insights = {
   isEmpty: false, weekWords: 1840, weekSavedSeconds: 1980, wpm: 152, sparkline: [120, 140, 131, 160, 152, 171, 149],
   monthSavedSeconds: 7400, totalWords: 12480, since: "2026-08-02",
   apps: [],
   currentStreak: 6, longestStreak: 11,
-  heatmap: Array.from({ length: 105 }, (_, i) => {
+  heatmap: Array.from({ length: 53 * 7 }, (_, i) => {
     const d = new Date(monday); d.setDate(monday.getDate() + i);
     const daysAgo = (today.getTime() - d.getTime()) / 86_400_000;
-    const talked = daysAgo < 6 || Math.sin(i * 0.9) > -0.6;
+    const talked = iso(d) >= "2026-08-02" && (daysAgo < 6 || Math.sin(i * 0.9) > -0.6);
     return { date: iso(d), words: d > today || !talked ? 0 : 90 + Math.round(Math.abs(Math.sin(i * 1.7)) * 280), future: d > today };
   }),
   fillersRemoved: 214, dictionaryExpansions: 15, medianLatency: 0.42,
