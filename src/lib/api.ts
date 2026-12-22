@@ -143,7 +143,6 @@ export interface AssetView {
   licenseNote: string;
   runtime: string;
   state: ModelState;
-  hasData: boolean;
 }
 
 export interface EngineView {
@@ -156,7 +155,6 @@ export interface EngineView {
   recognizer: "parakeet" | "whisper" | "cohere";
   hasCleanup: boolean;
   showsLanguagePicker: boolean;
-  englishOnly: boolean;
   supported: boolean;
   assets: AssetView[];
   ready: boolean;
@@ -231,7 +229,6 @@ export interface UiState {
   hasDictated: boolean;
   dictionaryHits: Record<string, number>;
   dictation: DictationView;
-  hasLastTranscript: boolean;
   version: string;
   update: UpdateInfo | null;
   updating: boolean;

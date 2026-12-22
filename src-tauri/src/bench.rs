@@ -402,8 +402,6 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
 
     let models = ModelManager::new(crate::paths::models_dir(), || {});
     let dir = models.dir(quill_core::engines::AssetId::ParakeetTdt06bV3);
-    let out_dir = std::env::temp_dir().join("quill");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let shipped = crate::engines::hotword_vocab(&dir);
     match &shipped {
         Some((path, _)) => println!("hotword vocabulary: {path}"),
@@ -509,10 +507,7 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
         );
         let doc = serde_json::json!({ "machine": machine(threads), "date": chrono::Local::now().to_rfc3339(), "a": a_cfg.label, "b": b_cfg.label,
             "passA": pass_a, "passB": pass_b, "deltaMs": deltas, "ratio": ratios });
-        let path = out_dir.join("hotwords-paired.json");
-        std::fs::write(&path, serde_json::to_vec_pretty(&doc).unwrap()).map_err(|e| e.to_string())?;
-        println!("wrote {}", path.display());
-        return Ok(());
+        return write_report("hotwords-paired.json", &doc);
     }
 
     let mut report = Vec::new();
@@ -588,9 +583,6 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
         }));
         drop(rec);
     }
-    let path = out_dir.join("hotwords.json");
     let doc = serde_json::json!({ "machine": machine(threads), "date": chrono::Local::now().to_rfc3339(), "runs": runs, "terms": terms, "configs": report });
-    std::fs::write(&path, serde_json::to_vec_pretty(&doc).unwrap()).map_err(|e| e.to_string())?;
-    println!("wrote {}", path.display());
-    Ok(())
+    write_report("hotwords.json", &doc)
 }

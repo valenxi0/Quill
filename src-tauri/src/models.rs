@@ -60,8 +60,9 @@ impl ModelManager {
         self.root.join(format!(".{}.partial", id.key()))
     }
 
-    pub fn file_path(&self, id: AssetId, file: &str) -> PathBuf {
-        self.dir(id).join(file)
+    /// The weights of a model that keeps them in one file, its first.
+    pub fn weights(&self, id: AssetId) -> PathBuf {
+        self.dir(id).join(asset(id).files[0].path)
     }
 
     fn read_receipt(&self, id: AssetId) -> Option<Receipt> {

@@ -188,10 +188,10 @@ pub fn share_changed(a: &[f32], b: &[f32], threshold: f32) -> f32 {
     a.iter().zip(b).filter(|(x, y)| (*x - *y).abs() > threshold).count() as f32 / a.len() as f32
 }
 
-/// A screen counts as changed when this share of the grid moved.
-const CHANGE_SHARE: f32 = 0.04;
 /// How far one cell's brightness moves before it counts as changed.
 const CHANGED_BY: f32 = 0.06;
+/// A screen counts as changed when this share of the grid moved.
+const CHANGE_SHARE: f32 = 0.04;
 /// And as settled after this long without movement.
 const SETTLE_SECONDS: f64 = 0.5;
 

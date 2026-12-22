@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use quill_core::other_audio::{applied, expire, plan, restore, should_resume, MediaStatus, Restore, SessionReading, VolumeChange};
 use quill_core::settings::OtherAudio;
+use quill_core::store::{load_json, save_json};
 use windows::core::{implement, Interface, Ref};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
@@ -211,8 +212,7 @@ impl Worker {
             }
             Cmd::RestoreFile => {
                 let path = crate::paths::audio_restore_file();
-                let saved: Vec<VolumeChange> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-                let saved = expire(saved, now_secs());
+                let saved = expire(load_json(&path), now_secs());
                 let held = self.held_keys();
                 for c in saved {
                     if !held.contains(&c.key) && !self.unresolved.iter().any(|u| u.key == c.key) {
@@ -373,10 +373,7 @@ fn write(changes: &[VolumeChange]) {
         let _ = std::fs::remove_file(path);
         return;
     }
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&path, serde_json::to_vec(changes).unwrap_or_default()) {
+    if let Err(e) = save_json(&path, &changes) {
         log::warn!("other audio: could not save the restore file: {e}");
     }
 }

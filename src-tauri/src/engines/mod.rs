@@ -138,15 +138,11 @@ impl EngineHost {
         let _ = (m, self.threads);
         match engine {
             #[cfg(feature = "whisper")]
-            EngineId::WhisperTiny => Ok(Box::new(whisper::Whisper::new(m.file_path(AssetId::WhisperTinyEnglish, "ggml-tiny.en.bin"), self.threads, false))),
+            EngineId::WhisperTiny => Ok(Box::new(whisper::Whisper::new(m.weights(AssetId::WhisperTinyEnglish), self.threads, false))),
             #[cfg(feature = "whisper")]
-            EngineId::WhisperBase => Ok(Box::new(whisper::Whisper::new(m.file_path(AssetId::WhisperBaseEnglish, "ggml-base.en.bin"), self.threads, false))),
+            EngineId::WhisperBase => Ok(Box::new(whisper::Whisper::new(m.weights(AssetId::WhisperBaseEnglish), self.threads, false))),
             #[cfg(feature = "whisper")]
-            EngineId::WhisperTurbo => Ok(Box::new(whisper::Whisper::new(
-                m.file_path(AssetId::WhisperLargeV3Turbo, "ggml-large-v3-turbo-q5_0.bin"),
-                self.threads,
-                true,
-            ))),
+            EngineId::WhisperTurbo => Ok(Box::new(whisper::Whisper::new(m.weights(AssetId::WhisperLargeV3Turbo), self.threads, true))),
             #[cfg(feature = "sherpa")]
             EngineId::ParakeetS1 => Ok(Box::new(sherpa::Parakeet::new(m.dir(AssetId::ParakeetTdt06bV3), self.threads, self.hotwords.clone()))),
             #[cfg(feature = "sherpa")]
@@ -206,7 +202,7 @@ impl EngineHost {
     fn create_cleaner(&self) -> Result<Box<dyn TextCleaner>, String> {
         #[cfg(feature = "llama")]
         {
-            Ok(Box::new(s1::S1Mini::new(self.models.file_path(AssetId::S1Mini, "s1-mini-q4_k_m.gguf"), self.threads)))
+            Ok(Box::new(s1::S1Mini::new(self.models.weights(AssetId::S1Mini), self.threads)))
         }
         #[cfg(not(feature = "llama"))]
         {

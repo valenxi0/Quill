@@ -39,8 +39,7 @@ fn ensure(app: &AppHandle, label: &str, mode: &str) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Create both windows ahead of time, so the first Sketch opens at once.
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
+fn create(app: &AppHandle) -> tauri::Result<()> {
     ensure(app, INK, "ink")?;
     floating::set_clickable(app, INK, false);
     ensure(app, BAR, "bar")

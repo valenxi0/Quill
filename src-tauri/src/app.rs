@@ -85,7 +85,6 @@ pub struct AssetView {
     pub license_note: &'static str,
     pub runtime: &'static str,
     pub state: ModelState,
-    pub has_data: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,7 +129,6 @@ pub struct UiState {
     pub has_dictated: bool,
     pub dictionary_hits: std::collections::HashMap<uuid::Uuid, u64>,
     pub dictation: DictationView,
-    pub has_last_transcript: bool,
     pub version: &'static str,
     pub update: Option<crate::updates::UpdateInfo>,
     pub updating: bool,
@@ -148,7 +146,6 @@ impl Quill {
             license_note: a.license_note,
             runtime: a.runtime,
             state: self.models.state(id),
-            has_data: self.models.has_data(id),
         }
     }
 
@@ -159,7 +156,7 @@ impl Quill {
             supported: EngineHost::supports(info.id),
             ready: assets.iter().all(|a| a.state.is_ready()),
             busy: assets.iter().any(|a| a.state.is_busy()),
-            has_data: assets.iter().any(|a| a.has_data),
+            has_data: info.assets.iter().any(|a| self.models.has_data(*a)),
             update_available: assets.iter().any(|a| a.state == ModelState::UpdateAvailable),
             assets,
         }
@@ -182,7 +179,7 @@ impl Quill {
             warm_error: self.controller.warm_error.lock().clone(),
             hotwords_unavailable: self.engines.hotwords_unavailable(),
         };
-        match self.controller.not_ready() {
+        match self.controller.not_ready(&settings) {
             Some(NotReady::Off) => {
                 base("off", "gray", "Quill is off".into(), "Turn Quill on to dictate with your shortcut.".into())
             }
@@ -247,7 +244,6 @@ impl Quill {
             has_dictated: self.stores.stats.read(|s| !s.is_empty()),
             dictionary_hits: self.stores.stats.read(|s| s.dictionary_hits.clone()),
             dictation: self.controller.view(),
-            has_last_transcript: self.controller.last_text().is_some(),
             version: env!("CARGO_PKG_VERSION"),
             update: self.updates.info(),
             updating: self.updates.installing(),

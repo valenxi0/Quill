@@ -22,6 +22,7 @@ use quill_core::sketch::{
 };
 use serde::Serialize;
 
+use crate::overlay;
 use crate::platform::mouse::{MouseEvent, MouseHook};
 use crate::platform::screen::{self, Monitor};
 use crate::shell::Shell;
@@ -50,8 +51,7 @@ pub fn bar_rect(m: &Monitor) -> (i32, i32, i32, i32) {
     let w = (BAR_WIDTH * s) as i32;
     let h = (BAR_HEIGHT * s) as i32;
     let left = wl + (wr - wl - w) / 2;
-    // The pill's window is 72 px tall, 24 px above the taskbar.
-    let bottom = wb - ((24.0 + 72.0 + 4.0) * s) as i32;
+    let bottom = wb - ((overlay::MARGIN + overlay::HEIGHT + 4.0) * s) as i32;
     (left, bottom - h, left + w, bottom)
 }
 

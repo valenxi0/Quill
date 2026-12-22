@@ -58,8 +58,8 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
     let step = texts.len().div_ceil(limit).max(1);
     let texts: Vec<String> = texts.into_iter().step_by(step).collect();
 
-    let models = crate::paths::models_dir().join("s1Mini/s1-mini-q4_k_m.gguf");
-    let mut s1 = S1Mini::new(models, crate::platform::system::inference_threads());
+    let models = crate::models::ModelManager::new(crate::paths::models_dir(), || {});
+    let mut s1 = S1Mini::new(models.weights(quill_core::engines::AssetId::S1Mini), crate::platform::system::inference_threads());
     s1.load()?;
     println!("{} texts, {passes} passes, on {}", texts.len(), s1.accelerator());
 

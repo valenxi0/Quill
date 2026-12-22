@@ -11,7 +11,7 @@ use quill_core::segments::EarlySegmenter;
 use quill_core::speech::{has_speech, rms_dbfs, SAMPLE_RATE};
 use quill_core::text::continuation::continuation;
 use quill_core::text::directive::Directive;
-use quill_core::settings::{level_for_app, CleanupLevel};
+use quill_core::settings::{level_for_app, CleanupLevel, Settings};
 use quill_core::state::{Action, Binding, Input, Phase};
 use quill_core::text::vocabulary::{app_terms_first, for_app, vocabulary_terms};
 
@@ -80,10 +80,8 @@ impl Controller {
         }
     }
 
-    /// The first error that stops a dictation from starting, if any.
     /// The first thing that keeps a dictation from starting.
-    pub fn not_ready(&self) -> Option<NotReady> {
-        let settings = self.stores.settings.get();
+    pub fn not_ready(&self, settings: &Settings) -> Option<NotReady> {
         if !settings.enabled {
             return Some(NotReady::Off);
         }
@@ -104,9 +102,9 @@ impl Controller {
         None
     }
 
-    fn readiness_error(&self) -> Option<DictationError> {
-        let engine = self.stores.settings.get().voice_dictation.engine.info().title;
-        Some(match self.not_ready()? {
+    fn readiness_error(&self, settings: &Settings) -> Option<DictationError> {
+        let engine = settings.voice_dictation.engine.info().title;
+        Some(match self.not_ready(settings)? {
             NotReady::Off => DictationError::FeatureOff,
             NotReady::Unsupported => DictationError::ModelLoadFailed { message: format!("{engine} is not available in this build.") },
             NotReady::ModelsMissing(assets) => {
@@ -134,13 +132,13 @@ impl Controller {
         if self.phase().is_busy() {
             return;
         }
-        if let Some(e) = self.readiness_error() {
+        let settings = self.stores.settings.get();
+        if let Some(e) = self.readiness_error(&settings) {
             self.fail(e);
             return;
         }
         // A new dictation stops the current correction watch.
         self.watch_generation.fetch_add(1, SeqCst);
-        let settings = self.stores.settings.get();
         let vd = &settings.voice_dictation;
 
         // Capture the target while the microphone opens, so a slow UI

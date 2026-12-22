@@ -175,8 +175,6 @@ function DotsPill({ view, heard, reduced }: { view: ActiveView; heard: string; r
   );
 }
 
-/** The overlay window's width, px (src-tauri/src/overlay.rs). */
-const OVERLAY_WIDTH = 440;
 /** Room the Email or Terminal tag takes, with its gap, px. */
 const TAG_ROOM = 64;
 
@@ -188,7 +186,7 @@ const TAG_ROOM = 64;
  */
 function dotsCaptionMax(tag: boolean) {
   const field = tuningFor(window.devicePixelRatio || 1).width;
-  return Math.min(CAPTION_MAX, OVERLAY_WIDTH - 16 - field - 8 - 4 - 12 - (tag ? TAG_ROOM : 0));
+  return Math.min(CAPTION_MAX, window.innerWidth - 16 - field - 8 - 4 - 12 - (tag ? TAG_ROOM : 0));
 }
 
 function Pill({ children, recording }: { children: React.ReactNode; recording?: boolean }) {

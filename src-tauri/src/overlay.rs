@@ -24,9 +24,9 @@ pub const LABEL: &str = "overlay";
 /// Logical size of the overlay window; the pill is drawn inside it. Wide
 /// enough for the waveform plus a line of live words.
 const WIDTH: f64 = 440.0;
-const HEIGHT: f64 = 72.0;
+pub const HEIGHT: f64 = 72.0;
 /// Gap above the taskbar, in logical pixels.
-const MARGIN: f64 = 24.0;
+pub const MARGIN: f64 = 24.0;
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     floating::build(app, LABEL, "overlay.html", "Quill", (WIDTH, HEIGHT))?;

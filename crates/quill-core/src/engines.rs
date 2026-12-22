@@ -70,11 +70,12 @@ pub struct EngineInfo {
     pub summary: &'static str,
     pub language_note: &'static str,
     pub recognizer: Recognizer,
-    /// Everything it needs to run.
+    /// Everything it needs to run. Settings gets each one's state instead.
     #[serde(skip)]
     pub assets: &'static [AssetId],
     pub has_cleanup: bool,
     pub shows_language_picker: bool,
+    #[serde(skip)]
     pub english_only: bool,
 }
 
