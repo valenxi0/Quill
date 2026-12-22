@@ -20,6 +20,8 @@ use crate::models::ModelManager;
 
 #[cfg(feature = "sherpa")]
 pub mod segments;
+#[cfg(feature = "llama")]
+pub mod s1;
 
 /// Read a PCM16 or float32 WAV as 16 kHz mono.
 pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {

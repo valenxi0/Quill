@@ -7,6 +7,7 @@ pub mod fillers;
 pub mod finish;
 pub mod guard;
 pub mod insertion;
+pub mod lookup;
 pub mod numbers;
 pub mod spoken;
 pub mod tokens;

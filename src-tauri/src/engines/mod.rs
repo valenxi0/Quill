@@ -22,7 +22,7 @@ mod sherpa;
 #[cfg(feature = "sherpa")]
 pub(crate) use sherpa::{hotword_vocab, parakeet_config, HOTWORDS_SCORE};
 #[cfg(feature = "llama")]
-mod s1;
+pub(crate) mod s1;
 
 #[derive(Debug, Clone, Default)]
 pub struct TranscribeRequest {
