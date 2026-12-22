@@ -70,23 +70,12 @@ pub struct EngineInfo {
     pub summary: &'static str,
     pub language_note: &'static str,
     pub recognizer: Recognizer,
-    /// Assets needed to run.
-    pub required: &'static [AssetId],
-    /// Assets that only improve results.
-    pub optional: &'static [AssetId],
+    /// Everything it needs to run.
+    #[serde(skip)]
+    pub assets: &'static [AssetId],
     pub has_cleanup: bool,
     pub shows_language_picker: bool,
     pub english_only: bool,
-}
-
-impl EngineInfo {
-    pub fn assets(&self) -> impl Iterator<Item = AssetId> {
-        self.required.iter().chain(self.optional).copied()
-    }
-
-    pub fn uses(&self, asset: AssetId) -> bool {
-        self.assets().any(|a| a == asset)
-    }
 }
 
 /// The order they appear in the UI.
@@ -99,8 +88,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.",
         language_note: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.",
         recognizer: Recognizer::Parakeet,
-        required: &[AssetId::ParakeetTdt06bV3, AssetId::S1Mini],
-        optional: &[],
+        assets: &[AssetId::ParakeetTdt06bV3, AssetId::S1Mini],
         has_cleanup: true,
         shows_language_picker: false,
         english_only: false,
@@ -113,8 +101,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         summary: "Experimental. Strong on German, French, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese, but takes several seconds per dictation on this PC. Pick your language below; Whisper Turbo is the faster multilingual choice.",
         language_note: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.",
         recognizer: Recognizer::Cohere,
-        required: &[AssetId::CohereTranscribe],
-        optional: &[],
+        assets: &[AssetId::CohereTranscribe],
         has_cleanup: false,
         shows_language_picker: true,
         english_only: false,
@@ -127,8 +114,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         summary: "Hears which language you speak and writes it, across 99 languages. The multilingual pick: about two seconds per dictation, and a good fit if you switch languages.",
         language_note: "Automatic detects the language of each dictation.",
         recognizer: Recognizer::Whisper,
-        required: &[AssetId::WhisperLargeV3Turbo],
-        optional: &[],
+        assets: &[AssetId::WhisperLargeV3Turbo],
         has_cleanup: false,
         shows_language_picker: true,
         english_only: false,
@@ -141,8 +127,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         summary: "Good accuracy for clear English speech with less memory and processing than the best-quality option.",
         language_note: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.",
         recognizer: Recognizer::Whisper,
-        required: &[AssetId::WhisperBaseEnglish],
-        optional: &[],
+        assets: &[AssetId::WhisperBaseEnglish],
         has_cleanup: false,
         shows_language_picker: false,
         english_only: true,
@@ -155,8 +140,7 @@ pub const ENGINES: [EngineInfo; 5] = [
         summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.",
         language_note: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.",
         recognizer: Recognizer::Whisper,
-        required: &[AssetId::WhisperTinyEnglish],
-        optional: &[],
+        assets: &[AssetId::WhisperTinyEnglish],
         has_cleanup: false,
         shows_language_picker: false,
         english_only: true,

@@ -24,9 +24,6 @@ pub struct Asset {
     /// Shown before the download starts.
     pub license_note: &'static str,
     pub runtime: &'static str,
-    pub optional: bool,
-    /// False when no Windows build of the model exists yet.
-    pub available: bool,
 }
 
 impl Asset {
@@ -65,8 +62,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "CC BY 4.0",
         license_note: "Parakeet TDT 0.6B v3 by NVIDIA, licensed CC BY 4.0. Converted to ONNX (int8) by the sherpa-onnx project.",
         runtime: "ONNX Runtime",
-        optional: false,
-        available: true,
     },
     Asset {
         id: AssetId::S1Mini,
@@ -81,8 +76,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "Apache 2.0",
         license_note: "S1-mini by Superwhisper, derived from Qwen3-0.6B. Apache 2.0 with a naming term; the LICENSE and NOTICE are kept with the model.",
         runtime: "llama.cpp",
-        optional: false,
-        available: true,
     },
     Asset {
         id: AssetId::CohereTranscribe,
@@ -99,8 +92,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "Apache 2.0",
         license_note: "Cohere Transcribe 03-2026 by Cohere Labs, licensed Apache 2.0. Converted to ONNX (int8) by the sherpa-onnx project; the README is kept with the weights.",
         runtime: "ONNX Runtime",
-        optional: false,
-        available: true,
     },
     Asset {
         id: AssetId::WhisperLargeV3Turbo,
@@ -111,8 +102,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "MIT",
         license_note: WHISPER_NOTE,
         runtime: "whisper.cpp",
-        optional: false,
-        available: true,
     },
     Asset {
         id: AssetId::WhisperBaseEnglish,
@@ -123,8 +112,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "MIT",
         license_note: WHISPER_NOTE,
         runtime: "whisper.cpp",
-        optional: false,
-        available: true,
     },
     Asset {
         id: AssetId::WhisperTinyEnglish,
@@ -135,8 +122,6 @@ pub const ASSETS: [Asset; 6] = [
         license: "MIT",
         license_note: WHISPER_NOTE,
         runtime: "whisper.cpp",
-        optional: false,
-        available: true,
     },
 ];
 
@@ -160,8 +145,6 @@ pub enum ModelState {
     Verifying,
     Downloaded,
     Failed { message: String },
-    /// No Windows build of this model exists yet.
-    Unavailable,
 }
 
 impl ModelState {
@@ -176,9 +159,6 @@ impl ModelState {
 
 /// State of an installed model from its receipt alone.
 pub fn installed_state(asset: &Asset, receipt: Option<&Receipt>) -> ModelState {
-    if !asset.available {
-        return ModelState::Unavailable;
-    }
     match receipt {
         None => ModelState::NotDownloaded,
         Some(r) if r.revision == asset.revision => ModelState::Downloaded,
@@ -198,12 +178,10 @@ mod tests {
     fn manifest_is_complete() {
         for id in AssetId::ALL {
             let a = asset(id);
-            if a.available {
-                assert!(!a.files.is_empty(), "{:?}", id);
-                for file in a.files {
-                    assert_eq!(file.sha256.len(), 64);
-                    assert!(file.size > 0);
-                }
+            assert!(!a.files.is_empty(), "{:?}", id);
+            for file in a.files {
+                assert_eq!(file.sha256.len(), 64);
+                assert!(file.size > 0);
             }
         }
         let s1 = asset(AssetId::S1Mini);
@@ -221,7 +199,5 @@ mod tests {
         assert_eq!(installed_state(a, Some(&ok)), ModelState::Downloaded);
         let old = Receipt { revision: "old".into() };
         assert_eq!(installed_state(a, Some(&old)), ModelState::UpdateAvailable);
-        let unpinned = Asset { available: false, ..*a };
-        assert_eq!(installed_state(&unpinned, Some(&ok)), ModelState::Unavailable);
     }
 }

@@ -168,7 +168,7 @@ function ShortcutStep({ ctx }: { ctx: Ctx }) {
 }
 
 function engineSize(e: EngineView) {
-  return e.assets.filter((a) => !a.optional).reduce((n, a) => n + a.size, 0);
+  return e.assets.reduce((n, a) => n + a.size, 0);
 }
 
 function EngineStep({ ctx }: { ctx: Ctx }) {
@@ -199,11 +199,10 @@ function EngineStep({ ctx }: { ctx: Ctx }) {
 }
 
 function EngineChoice({ engine: e, selected, onSelect }: { engine: EngineView; selected: boolean; onSelect: () => void }) {
-  const required = e.assets.filter((a) => !a.optional);
-  const downloading = required.filter((a) => a.state.state === "downloading" || a.state.state === "verifying");
-  const failed = required.find((a) => a.state.state === "failed");
+  const downloading = e.assets.filter((a) => a.state.state === "downloading" || a.state.state === "verifying");
+  const failed = e.assets.find((a) => a.state.state === "failed");
   const total = engineSize(e);
-  const done = required.reduce((n, a) => {
+  const done = e.assets.reduce((n, a) => {
     if (a.state.state === "downloaded") return n + a.size;
     if (a.state.state === "downloading") return n + a.state.bytes;
     return n;
@@ -258,7 +257,7 @@ function EngineChoice({ engine: e, selected, onSelect }: { engine: EngineView; s
             </div>
           ) : (
             <>
-              {required.map((a) => (
+              {e.assets.map((a) => (
                 <p key={a.id} className="text-[11.5px] text-text-3">
                   {a.title}: {a.license}. {a.licenseNote}
                 </p>
@@ -298,7 +297,7 @@ function DoneStep({ ctx, engine }: { ctx: Ctx; engine: EngineView | undefined })
           <div className="mt-4">
             <Progress
               fraction={
-                engine.assets.filter((a) => !a.optional).reduce((n, a) => n + (a.state.state === "downloaded" ? a.size : a.state.state === "downloading" ? a.state.bytes : 0), 0) /
+                engine.assets.reduce((n, a) => n + (a.state.state === "downloaded" ? a.size : a.state.state === "downloading" ? a.state.bytes : 0), 0) /
                 Math.max(1, engineSize(engine))
               }
             />

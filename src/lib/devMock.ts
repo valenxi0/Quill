@@ -48,8 +48,8 @@ const settings: Settings = {
   sketch: { enabled: true, hotkey: { vk: 0x53, modifiers: 3 }, drawKey: "shift" },
 };
 
-const asset = (id: string, title: string, size: number, state: unknown, optional = false, available = true) => ({
-  id, title, size, license: "MIT", licenseNote: `${title} license note.`, runtime: "whisper.cpp", optional, available, state, hasData: false,
+const asset = (id: string, title: string, size: number, state: unknown) => ({
+  id, title, size, license: "MIT", licenseNote: `${title} license note.`, runtime: "whisper.cpp", state, hasData: false,
 });
 
 const state: UiState = {

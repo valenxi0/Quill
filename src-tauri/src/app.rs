@@ -85,8 +85,6 @@ pub struct AssetView {
     pub license: &'static str,
     pub license_note: &'static str,
     pub runtime: &'static str,
-    pub optional: bool,
-    pub available: bool,
     pub state: ModelState,
     pub has_data: bool,
 }
@@ -150,23 +148,20 @@ impl Quill {
             license: a.license,
             license_note: a.license_note,
             runtime: a.runtime,
-            optional: a.optional,
-            available: a.available,
             state: self.models.state(id),
             has_data: self.models.has_data(id),
         }
     }
 
     fn engine_view(&self, info: &EngineInfo) -> EngineView {
-        let assets: Vec<AssetView> = info.assets().map(|a| self.asset_view(a)).collect();
-        let required: Vec<&AssetView> = assets.iter().filter(|a| !a.optional).collect();
+        let assets: Vec<AssetView> = info.assets.iter().map(|a| self.asset_view(*a)).collect();
         EngineView {
             info: info.clone(),
             supported: EngineHost::supports(info.id),
-            ready: required.iter().all(|a| a.state.is_ready()),
+            ready: assets.iter().all(|a| a.state.is_ready()),
             busy: assets.iter().any(|a| a.state.is_busy()),
-            has_data: required.iter().any(|a| a.has_data),
-            update_available: required.iter().any(|a| a.state == ModelState::UpdateAvailable),
+            has_data: assets.iter().any(|a| a.has_data),
+            update_available: assets.iter().any(|a| a.state == ModelState::UpdateAvailable),
             assets,
         }
     }

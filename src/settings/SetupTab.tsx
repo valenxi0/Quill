@@ -316,8 +316,6 @@ function assetStateLine(a: AssetView) {
       return <span className="text-[11.5px] text-alert">{s.message}</span>;
     case "updateAvailable":
       return <span className="text-[11.5px] text-text-2">An updated version is available.</span>;
-    case "unavailable":
-      return <span className="text-[11.5px] text-text-3">Not available on Windows yet</span>;
     default:
       return <span className="text-[11.5px] text-text-3">Not downloaded · {a.license}</span>;
   }
@@ -327,7 +325,7 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
   const vd = ctx.state.settings.voiceDictation;
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ engine?: EngineView; assets: AssetView[] } | null>(null);
+  const [confirm, setConfirm] = useState<{ engine: EngineView; assets: AssetView[] } | null>(null);
   const selected = ctx.state.engines.find((e) => e.id === vd.engine);
   const run = (p: Promise<unknown>) => p.catch((e) => setError(String(e)));
   const [gpuCrash, setGpuCrash] = useState(false);
@@ -336,7 +334,7 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
   }, []);
 
   const startDownload = (engine: EngineView) => {
-    const assets = engine.assets.filter((a) => !a.optional && a.state.state !== "downloaded");
+    const assets = engine.assets.filter((a) => a.state.state !== "downloaded");
     setConfirm({ engine, assets });
   };
 
@@ -380,8 +378,6 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
               onDownload={() => startDownload(e)}
               onCancel={() => run(api.cancelDownload(e.id))}
               onRemove={() => run(api.removeEngine(e.id))}
-              onAssetDownload={(a) => setConfirm({ assets: [a] })}
-              onAssetRemove={(a) => run(api.removeAsset(a.id))}
               onAssetRetry={(a) => run(api.downloadAsset(a.id))}
             />
           </div>
@@ -403,11 +399,9 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
               <Button
                 kind="primary"
                 onClick={() => {
-                  const c = confirm;
                   setConfirm(null);
                   setError(null);
-                  if (c.engine) run(api.downloadEngine(c.engine.id));
-                  else c.assets.forEach((a) => run(api.downloadAsset(a.id)));
+                  run(api.downloadEngine(confirm.engine.id));
                 }}
               >
                 Download {bytes(confirm.assets.reduce((n, a) => n + a.size, 0))}
@@ -443,14 +437,11 @@ function EngineRow(props: {
   onDownload: () => void;
   onCancel: () => void;
   onRemove: () => void;
-  onAssetDownload: (a: AssetView) => void;
-  onAssetRemove: (a: AssetView) => void;
   onAssetRetry: (a: AssetView) => void;
 }) {
   const { engine: e, selected } = props;
-  const required = e.assets.filter((a) => !a.optional);
-  const downloading = required.some((a) => a.state.state === "downloading" || a.state.state === "verifying");
-  const failed = required.find((a) => a.state.state === "failed");
+  const downloading = e.assets.some((a) => a.state.state === "downloading" || a.state.state === "verifying");
+  const failed = e.assets.find((a) => a.state.state === "failed");
   let actions;
   if (!e.supported) {
     actions = <span className="text-[11.5px] text-text-3">Not in this build</span>;
@@ -470,7 +461,7 @@ function EngineRow(props: {
             Remove engine
           </Button>
         )}
-        <Button kind="primary" onClick={props.onDownload} disabled={required.some((a) => !a.available)}>
+        <Button kind="primary" onClick={props.onDownload}>
           {e.updateAvailable ? "Update" : failed ? "Retry" : "Download"}
         </Button>
       </>
@@ -508,31 +499,13 @@ function EngineRow(props: {
               <div className="flex items-center gap-2 text-[12px]">
                 <span className="font-medium">{a.title}</span>
                 {a.size > 0 && <span className="text-text-3">{bytes(a.size)}</span>}
-                {a.optional && <Capsule>Optional</Capsule>}
               </div>
               {assetStateLine(a)}
             </div>
-            {a.state.state === "failed" && !a.optional && required.length > 1 && (
+            {a.state.state === "failed" && e.assets.length > 1 && (
               <Button small onClick={() => props.onAssetRetry(a)}>
                 Retry
               </Button>
-            )}
-            {a.optional && a.available && (
-              <>
-                {a.state.state === "downloading" ? (
-                  <Button small onClick={() => api.cancelAsset(a.id)}>
-                    Cancel
-                  </Button>
-                ) : a.state.state === "downloaded" ? (
-                  <Button small kind="destructive" onClick={() => props.onAssetRemove(a)}>
-                    Remove
-                  </Button>
-                ) : (
-                  <Button small onClick={() => props.onAssetDownload(a)}>
-                    Download
-                  </Button>
-                )}
-              </>
             )}
           </div>
         ))}

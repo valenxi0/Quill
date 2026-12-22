@@ -133,8 +133,7 @@ export type ModelState =
   | { state: "downloading"; fraction: number; bytes: number; total: number }
   | { state: "verifying" }
   | { state: "downloaded" }
-  | { state: "failed"; message: string }
-  | { state: "unavailable" };
+  | { state: "failed"; message: string };
 
 export interface AssetView {
   id: AssetId;
@@ -143,8 +142,6 @@ export interface AssetView {
   license: string;
   licenseNote: string;
   runtime: string;
-  optional: boolean;
-  available: boolean;
   state: ModelState;
   hasData: boolean;
 }
@@ -289,8 +286,6 @@ export const api = {
   downloadEngine: (engine: EngineId) => invoke<void>("download_engine", { engine }),
   downloadAsset: (id: AssetId) => invoke<void>("download_asset", { id }),
   cancelDownload: (engine: EngineId) => invoke<void>("cancel_download", { engine }),
-  cancelAsset: (id: AssetId) => invoke<void>("cancel_asset", { id }),
-  removeAsset: (id: AssetId) => invoke<void>("remove_asset", { id }),
   removeEngine: (engine: EngineId) => invoke<void>("remove_engine", { engine }),
   loadEngine: () => invoke<void>("load_engine"),
   /** Whether this run is on the CPU because a GPU start crashed. */
@@ -302,12 +297,10 @@ export const api = {
   resetHotkey: (slot: ShortcutSlot = "dictate") => invoke<void>("reset_hotkey", { slot }),
   sketchAction: (action: "pen" | "undo" | "cancel" | "finish") => invoke<void>("sketch_action", { action }),
   sketchState: () => invoke<SketchView | null>("sketch_state"),
-  dictationCommand: (command: string) => invoke<void>("dictation_command", { command }),
   openMicrophoneSettings: () => invoke<void>("open_microphone_settings"),
   getMicrophones: (inputDevice: SavedDevice | null, avoidBluetooth: boolean) =>
     invoke<Microphones>("get_microphones", { inputDevice, avoidBluetooth }),
   copyText: (text: string) => invoke<boolean>("copy_text", { text }),
-  pasteLast: () => invoke<void>("paste_last"),
   redoHistory: (id: string, level: CleanupLevel) => invoke<Redone>("redo_history", { id, level }),
   /** Newest first; `query` matches the text, the words heard, and the app. At most 200. */
   getHistory: (query = "", limit = 20) => invoke<HistoryEntry[]>("get_history", { query, limit }),
@@ -329,7 +322,6 @@ export const api = {
   checkForUpdates: () => invoke<UpdateInfo | null>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
-  pendingSuggestion: () => invoke<CorrectionPair | null>("pending_suggestion"),
 };
 
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {

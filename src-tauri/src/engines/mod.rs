@@ -269,7 +269,7 @@ impl EngineHost {
 
     /// Let go of an asset's files, before they are removed or replaced.
     pub fn release(&self, asset: AssetId) {
-        for engine in ENGINES.iter().filter(|e| e.uses(asset)) {
+        for engine in ENGINES.iter().filter(|e| e.assets.contains(&asset)) {
             self.evict(engine.id);
         }
         if asset == AssetId::S1Mini {

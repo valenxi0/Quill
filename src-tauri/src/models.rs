@@ -95,7 +95,7 @@ impl ModelManager {
 
     /// The assets `engine` still needs before it can run.
     pub fn missing(&self, engine: EngineId) -> Vec<AssetId> {
-        engine.info().required.iter().copied().filter(|a| !self.is_ready(*a)).collect()
+        engine.info().assets.iter().copied().filter(|a| !self.is_ready(*a)).collect()
     }
 
     /// Something is on disk: a partial download or an installed folder.
@@ -132,7 +132,7 @@ impl ModelManager {
         // Check and claim in one step, so a double click can't start two.
         {
             let mut states = self.states.lock();
-            if !a.available || states.get(&id).is_some_and(|s| s.is_busy()) {
+            if states.get(&id).is_some_and(|s| s.is_busy()) {
                 return;
             }
             states.insert(id, ModelState::Downloading { fraction: 0.0, bytes: 0, total: a.total_bytes() });

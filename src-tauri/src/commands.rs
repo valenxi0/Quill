@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use quill_core::corrections::CorrectionPair;
 use quill_core::engines::{AssetId, EngineId};
 use quill_core::history::HistoryEntry;
 use quill_core::settings::{CleanupLevel, Hotkey, PillStyle, Settings, ShortcutSlot};
@@ -49,29 +48,16 @@ pub fn download_engine(app: AppHandle, q: Q, engine: EngineId) {
 
 #[tauri::command]
 pub fn cancel_download(q: Q, engine: EngineId) {
-    for id in engine.info().assets() {
-        q.models.cancel(id);
+    for id in engine.info().assets {
+        q.models.cancel(*id);
     }
 }
 
 #[tauri::command]
-pub fn cancel_asset(q: Q, id: AssetId) {
-    q.models.cancel(id);
-}
-
-#[tauri::command]
-pub fn remove_asset(app: AppHandle, q: Q, id: AssetId) -> Result<(), String> {
-    q.engines.release(id);
-    let r = q.models.remove(id).map_err(|e| e.to_string());
-    notify(&app);
-    r
-}
-
-#[tauri::command]
 pub fn remove_engine(app: AppHandle, q: Q, engine: EngineId) -> Result<(), String> {
-    for id in engine.info().assets() {
-        q.engines.release(id);
-        q.models.remove(id).map_err(|e| e.to_string())?;
+    for id in engine.info().assets {
+        q.engines.release(*id);
+        q.models.remove(*id).map_err(|e| e.to_string())?;
     }
     notify(&app);
     Ok(())
@@ -169,11 +155,6 @@ pub fn get_microphones(input_device: Option<quill_core::settings::SavedDevice>, 
     Microphones { devices, using: choice.name, missing: choice.missing, avoided: choice.avoided }
 }
 
-#[tauri::command]
-pub fn open_sound_settings() {
-    open_uri("ms-settings:sound");
-}
-
 fn open_uri(uri: &str) {
     let _ = std::process::Command::new("explorer.exe").arg(uri).spawn();
 }
@@ -186,19 +167,6 @@ pub fn open_releases() {
 #[tauri::command]
 pub fn copy_text(text: String) -> bool {
     crate::platform::paste::set_clipboard_text(&text)
-}
-
-#[tauri::command]
-pub fn copy_last(q: Q) -> bool {
-    match q.controller.last_text() {
-        Some(t) => crate::platform::paste::set_clipboard_text(&t),
-        None => false,
-    }
-}
-
-#[tauri::command]
-pub fn paste_last(q: Q) {
-    q.controller.paste_last();
 }
 
 /// A history entry cleaned again.
@@ -390,11 +358,6 @@ pub fn hide_overlay(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn dictation_command(q: Q, command: String) {
-    q.controller.command(&command);
-}
-
-#[tauri::command]
 pub fn animations_enabled() -> bool {
     crate::platform::system::animations_enabled()
 }
@@ -402,12 +365,6 @@ pub fn animations_enabled() -> bool {
 #[tauri::command]
 pub fn pill_style(q: Q) -> PillStyle {
     q.stores.settings.read(|s| s.voice_dictation.pill_style)
-}
-
-#[tauri::command]
-pub fn pending_suggestion(q: Q) -> Option<CorrectionPair> {
-    let vocab = q.stores.settings.read(|s| s.voice_dictation.vocabulary.clone());
-    q.stores.corrections.read(|c| c.suggestions(&vocab)).into_iter().next()
 }
 
 #[tauri::command]

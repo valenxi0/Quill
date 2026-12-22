@@ -113,7 +113,7 @@ pub fn run() {
             let warm = controller.clone();
             models.set_on_installed(move |asset| {
                 let engine = warm.stores.settings.read(|s| s.voice_dictation.engine);
-                if engine.info().uses(asset) {
+                if engine.info().assets.contains(&asset) {
                     warm.warm_selected();
                 }
             });
@@ -152,8 +152,6 @@ pub fn run() {
             commands::download_asset,
             commands::download_engine,
             commands::cancel_download,
-            commands::cancel_asset,
-            commands::remove_asset,
             commands::remove_engine,
             commands::load_engine,
             commands::gpu_fallback,
@@ -164,11 +162,8 @@ pub fn run() {
             commands::sketch_action,
             commands::sketch_state,
             commands::open_microphone_settings,
-            commands::open_sound_settings,
             commands::get_microphones,
             commands::copy_text,
-            commands::copy_last,
-            commands::paste_last,
             commands::redo_history,
             commands::get_history,
             commands::count_expiring_history,
@@ -182,10 +177,8 @@ pub fn run() {
             commands::dismiss_suggestion,
             commands::forget_corrections,
             commands::hide_overlay,
-            commands::dictation_command,
             commands::animations_enabled,
             commands::pill_style,
-            commands::pending_suggestion,
             commands::check_for_updates,
             commands::install_update,
             commands::open_releases,
