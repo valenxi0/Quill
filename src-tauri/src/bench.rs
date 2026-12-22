@@ -22,6 +22,8 @@ use crate::models::ModelManager;
 pub mod segments;
 #[cfg(feature = "llama")]
 pub mod s1;
+#[cfg(all(feature = "sherpa", feature = "llama"))]
+pub mod vocabulary;
 
 /// Read a PCM16 or float32 WAV as 16 kHz mono.
 pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
@@ -271,6 +273,7 @@ pub fn run(only: Option<Vec<String>>) -> Result<PathBuf, String> {
             writes_numbers: true,
             has_cleanup: info.has_cleanup,
             vocabulary: vec![],
+            knows_word: None,
         };
         let mut clip_results = Vec::new();
         for (name, samples, reference) in &clips {

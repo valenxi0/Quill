@@ -19,6 +19,7 @@ fn recipe() -> Recipe {
         writes_numbers: false,
         has_cleanup: true,
         vocabulary: vec![],
+        knows_word: None,
     }
 }
 fn layout(raw: &str) -> String {

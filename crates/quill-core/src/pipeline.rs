@@ -15,7 +15,7 @@ use crate::text::guard::{reason, GuardReason};
 use crate::text::insertion::{fit, Surroundings};
 use crate::text::numbers::{format_numbers, only_figures, Itn};
 use crate::text::spoken::{emoji_names, strip_press_enter};
-use crate::text::vocabulary::{apply, protect_layout, EntryKind, Piece, VocabEntry};
+use crate::text::vocabulary::{apply, apply_by_sound, plain_terms, protect_layout, EntryKind, Piece, VocabEntry};
 
 /// Rewrites a chunk of English speech (S1-mini), giving up at `deadline`.
 pub trait Cleaner {
@@ -63,6 +63,9 @@ pub struct Recipe {
     /// Whether the engine has a cleanup stage at all.
     pub has_cleanup: bool,
     pub vocabulary: Vec<VocabEntry>,
+    /// Whether the dictionary knows an English word. With it, vocabulary
+    /// also matches by sound; without it, only as written.
+    pub knows_word: Option<fn(&str) -> bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -123,6 +126,8 @@ pub fn process_segment_until(
     let mut out = SegmentResult { raw: raw.to_string(), english, ..Default::default() };
     let mut pieces = Vec::new();
     let mut capitalize_next = false;
+    let knows_word = recipe.knows_word.filter(|_| english);
+    let plain = plain_terms(&recipe.vocabulary);
 
     for piece in protect_layout(raw, &recipe.vocabulary, recipe.layout_cues && !terminal) {
         let speech = match piece {
@@ -143,6 +148,9 @@ pub fn process_segment_until(
             let cleaner = cleaner.as_deref_mut().expect("checked above");
             let directive = recipe.directive.expect("checked above");
             let mut cleaned = Vec::new();
+            // Cleanup may turn a misheard name into something else, so plain
+            // terms are put right first. The last step counts them.
+            let speech = knows_word.map_or_else(|| speech.clone(), |known| apply_by_sound(&speech, &plain, &known).text);
             for c in chunk(&speech, WORD_BUDGET) {
                 if let Some(digits) = itn.filter(|_| recipe.writes_numbers).and_then(|itn| only_figures(&c, terminal, itn)) {
                     cleaned.push(digits);
@@ -171,7 +179,10 @@ pub fn process_segment_until(
             capitalize_next = false;
         }
         // Vocabulary last, so nothing re-cases a term.
-        let applied = apply(&text, &recipe.vocabulary, Some(EntryKind::Vocabulary));
+        let applied = match knows_word {
+            Some(is_word) => apply_by_sound(&text, &recipe.vocabulary, &is_word),
+            None => apply(&text, &recipe.vocabulary, Some(EntryKind::Vocabulary)),
+        };
         out.hits.extend(applied.hits);
         pieces.push(applied.text);
     }
@@ -345,7 +356,7 @@ mod tests {
     }
 
     fn recipe(level: CleanupLevel, context: AppContext) -> Recipe {
-        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, has_cleanup: true, vocabulary: vec![] }
+        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, has_cleanup: true, vocabulary: vec![], knows_word: None }
     }
 
     #[test]
@@ -360,6 +371,24 @@ mod tests {
         assert_eq!(out.text, "Try Nano today. Best,\num Jorge");
         assert_eq!(out.hits, vec![vocab.id, snippet.id]);
         assert!(out.cleaned);
+    }
+
+    #[test]
+    fn vocabulary_by_sound_runs_before_and_after_cleanup() {
+        let term = VocabEntry::new(EntryKind::Vocabulary, "Grafana", "Grafana");
+        let address = VocabEntry::new(EntryKind::Vocabulary, "zendrix mail", "Me@Zendrix.example");
+        let mut r = recipe(CleanupLevel::Full, AppContext::General);
+        r.vocabulary = vec![term.clone(), address.clone()];
+        r.knows_word = Some(|w| !matches!(w.to_lowercase().as_str(), "graphina" | "zendricks"));
+        let mut fake = Fake { calls: vec![] };
+        let out = process_segment("open graphina and use zendricks mail", Some("en"), &r, Some(&mut fake), None);
+        assert_eq!(fake.calls[0].0, "open Grafana and use zendricks mail");
+        assert_eq!(out.text, "Open Grafana and use Me@Zendrix.example");
+        assert_eq!(out.hits, vec![term.id, address.id]);
+        assert_eq!(out.raw, "open graphina and use zendricks mail");
+        r.knows_word = None;
+        let out = process_segment("open graphina", Some("en"), &r, Some(&mut fake), None);
+        assert_eq!(out.text, "Open graphina");
     }
 
     #[test]

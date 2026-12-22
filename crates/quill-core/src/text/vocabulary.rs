@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::sounds::{heard_at, split_possessive, Heard, Term};
 use super::tokens::{detokenize, normalize, tokenize, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +164,35 @@ fn find_matches(tokens: &[Token], entries: &[&VocabEntry]) -> Vec<Match> {
     out
 }
 
+/// Stretches between the exact matches that sound like a term.
+fn find_heard(tokens: &[Token], entries: &[&VocabEntry], exact: &[Match], is_word: &dyn Fn(&str) -> bool) -> Vec<Match> {
+    let terms: Vec<Option<Term>> = entries.iter().map(|e| Term::new(&e.phrase)).collect();
+    let written: Vec<String> = entries.iter().map(|e| normalize(&e.replacement)).collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    for free_to in exact.iter().map(|m| m.start).chain([tokens.len()]) {
+        let free = &tokens[..free_to];
+        let mut here = heard_at(free, i, &terms, is_word);
+        while i < free_to {
+            let next = heard_at(free, i + 1, &terms, is_word);
+            // "a Torai" is a, then Tauri: a better match one word on wins.
+            let Some(h) = here.filter(|h: &Heard| next.is_none_or(|n| i + 1 >= h.end || n.score > h.score)) else {
+                here = next;
+                i += 1;
+                continue;
+            };
+            // Already written the way the entry writes it.
+            if normalize(&tokens[i..h.end].iter().map(|t| t.core.as_str()).collect::<String>()) != written[h.term] {
+                out.push(Match { start: i, end: h.end, entry: h.term });
+            }
+            i = h.end;
+            here = heard_at(free, i, &terms, is_word);
+        }
+        i = exact.iter().find(|m| m.start == free_to).map_or(free_to, |m| m.end);
+    }
+    out
+}
+
 /// Result of applying vocabulary entries to text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Applied {
@@ -173,6 +203,23 @@ pub struct Applied {
 /// Replace every matched phrase, keeping the first token's leading and the
 /// last token's trailing punctuation around the replacement.
 pub fn apply(text: &str, entries: &[VocabEntry], kind: Option<EntryKind>) -> Applied {
+    apply_matches(text, entries, kind, None)
+}
+
+/// Apply vocabulary, also where the text only sounds like a term ("Okonquo"
+/// for Okonkwo). `is_word` says whether the dictionary knows a word.
+pub fn apply_by_sound(text: &str, entries: &[VocabEntry], is_word: &dyn Fn(&str) -> bool) -> Applied {
+    apply_matches(text, entries, Some(EntryKind::Vocabulary), Some(is_word))
+}
+
+/// The terms `apply_by_sound` can put in before cleanup: written as they are
+/// said, so cleanup sees an ordinary name. Anything else, such as an address
+/// for "my email", waits until nothing can rewrite it.
+pub fn plain_terms(entries: &[VocabEntry]) -> Vec<VocabEntry> {
+    entries.iter().filter(|e| e.kind == EntryKind::Vocabulary && e.key() == normalize(&e.replacement)).cloned().collect()
+}
+
+fn apply_matches(text: &str, entries: &[VocabEntry], kind: Option<EntryKind>, is_word: Option<&dyn Fn(&str) -> bool>) -> Applied {
     let active: Vec<&VocabEntry> = entries
         .iter()
         .filter(|e| e.is_active() && kind.map_or(true, |k| e.kind == k))
@@ -181,20 +228,27 @@ pub fn apply(text: &str, entries: &[VocabEntry], kind: Option<EntryKind>) -> App
         return Applied { text: text.to_string(), hits: vec![] };
     }
     let tokens = tokenize(text);
-    let matches = find_matches(&tokens, &active);
+    let mut matches = find_matches(&tokens, &active);
+    let exact = matches.len();
+    if let Some(is_word) = is_word {
+        matches.extend(find_heard(&tokens, &active, &matches, is_word));
+    }
     if matches.is_empty() {
         return Applied { text: text.to_string(), hits: vec![] };
     }
+    let mut matches: Vec<(Match, bool)> = matches.into_iter().enumerate().map(|(i, m)| (m, i >= exact)).collect();
+    matches.sort_by_key(|(m, _)| m.start);
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut hits = Vec::new();
     let mut i = 0;
-    for m in matches {
+    for (m, by_sound) in matches {
         out.extend_from_slice(&tokens[i..m.start]);
         let entry = active[m.entry];
+        let ending = if by_sound { split_possessive(&tokens[m.end - 1].core).1 } else { "" };
         out.push(Token {
             sep: tokens[m.start].sep.clone(),
             lead: tokens[m.start].lead.clone(),
-            core: entry.replacement.clone(),
+            core: format!("{}{ending}", entry.replacement),
             trail: tokens[m.end - 1].trail.clone(),
         });
         hits.push(entry.id);
@@ -408,6 +462,61 @@ mod tests {
 
     fn vocab(p: &str, r: &str) -> VocabEntry {
         VocabEntry::new(EntryKind::Vocabulary, p, r)
+    }
+
+    /// A stand-in dictionary: knows these words, whatever their case.
+    fn is_word(w: &str) -> bool {
+        "a about ask awesome base call christoph for for grab his in is me pedantic pic scale super tail the tory use we wrote"
+            .split(' ')
+            .any(|k| k.eq_ignore_ascii_case(w))
+    }
+
+    fn by_sound(text: &str, terms: &[&str]) -> String {
+        apply_by_sound(text, &terms.iter().map(|t| vocab(t, t)).collect::<Vec<_>>(), &is_word).text
+    }
+
+    #[test]
+    fn misspelled_terms_are_found_by_sound() {
+        for (heard, term) in [
+            ("Okonquo", "Okonkwo"),
+            ("graphina", "Grafana"),
+            ("Torai", "Tauri"),
+            ("Lumivora", "Lumivoro"),
+            ("Kestraleo", "Kestrelio"),
+            ("Atorvistetin", "atorvastatin"),
+            ("elliquis", "Eliquis"),
+        ] {
+            assert_eq!(by_sound(&format!("Ask about the {heard}, for me."), &[term]), format!("Ask about the {term}, for me."));
+        }
+        assert_eq!(by_sound("we use a Torai", &["Tauri"]), "we use a Tauri", "the word before stays");
+        assert_eq!(by_sound("Okonquo's call", &["Okonkwo"]), "Okonkwo's call");
+        assert_eq!(by_sound("the tail scale base", &["Tailscale"]), "the Tailscale base");
+    }
+
+    #[test]
+    fn known_words_are_left_alone() {
+        assert_eq!(by_sound("is the pedantic Tory", &["Pydantic", "Tauri"]), "is the pedantic Tory");
+        assert_eq!(by_sound("awesome pic for me", &["Ozempic"]), "awesome pic for me");
+        assert_eq!(by_sound("grab a call", &["Grafana"]), "grab a call");
+    }
+
+    #[test]
+    fn unclear_short_and_spelled_out_terms_never_match_by_sound() {
+        assert_eq!(by_sound("ask Marun", &["Marin", "Maren"]), "ask Marun", "either one, so neither");
+        assert_eq!(by_sound("ask Ostra", &["Astro"]), "ask Ostra", "Astra, said another way");
+        assert_eq!(by_sound("kyu", &["Cue"]), "kyu");
+        assert_eq!(by_sound("ask GPDD", &["GPT4", "GPTT"]), "ask GPDD");
+        assert_eq!(by_sound("ask Zylotrak", &["Okonkwo"]), "ask Zylotrak");
+        assert_eq!(by_sound("ask gra, phina", &["Grafana"]), "ask gra, phina", "punctuation parts words");
+    }
+
+    #[test]
+    fn exact_matches_come_first_and_count_once() {
+        let e = [vocab("Groc", "Grok"), vocab("Grafana", "Grafana")];
+        let r = apply_by_sound("Groc, Grok and grafana", &e, &is_word);
+        assert_eq!(r.text, "Grok, Grok and Grafana");
+        assert_eq!(r.hits, vec![e[0].id, e[1].id]);
+        assert_eq!(plain_terms(&e), vec![e[1].clone()]);
     }
 
     #[test]

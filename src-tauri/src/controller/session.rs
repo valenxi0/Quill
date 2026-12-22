@@ -17,6 +17,7 @@ use quill_core::text::vocabulary::{app_terms_first, for_app, vocabulary_terms};
 
 use crate::audio::{AudioError, Recording};
 use crate::engines::TranscribeRequest;
+use crate::platform::spelling;
 use crate::platform::system::{microphone_permission, MicPermission};
 use crate::platform::target;
 use crate::vad::Vad;
@@ -162,6 +163,7 @@ impl Controller {
             writes_numbers: vd.writes_numbers,
             has_cleanup: info.has_cleanup,
             vocabulary,
+            knows_word: Some(spelling::is_word),
         };
 
         let mut generation = 0;

@@ -7,7 +7,7 @@ use quill_core::engines::{AssetId, EngineId};
 use quill_core::history::HistoryEntry;
 use quill_core::settings::{CleanupLevel, Hotkey, PillStyle, Settings, ShortcutSlot};
 use quill_core::stats::{Insights, Stats};
-use quill_core::text::vocabulary::{apply, parse_list_for_app, protect_snippets, EntryKind, Piece, VocabEntry};
+use quill_core::text::vocabulary::{apply_by_sound, parse_list_for_app, protect_snippets, EntryKind, Piece, VocabEntry};
 use tauri::{AppHandle, State};
 
 use crate::app::{self, notify, Quill, UiState};
@@ -354,7 +354,7 @@ pub fn parse_vocabulary_list(q: Q, text: String, app_exe: Option<String>) -> Vec
 pub fn test_vocabulary_entry(entry: VocabEntry, sample: String) -> String {
     let entries = [VocabEntry { is_enabled: true, ..entry }];
     match entries[0].kind {
-        EntryKind::Vocabulary => apply(&sample, &entries, None).text,
+        EntryKind::Vocabulary => apply_by_sound(&sample, &entries, &crate::platform::spelling::is_word).text,
         EntryKind::Snippet => {
             let pieces: Vec<String> = protect_snippets(&sample, &entries)
                 .into_iter()

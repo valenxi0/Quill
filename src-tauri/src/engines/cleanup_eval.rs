@@ -90,6 +90,7 @@ fn real_model_cleanup_eval() {
             writes_numbers: true,
             has_cleanup: true,
             vocabulary: vec![],
+            knows_word: None,
         };
         let start = Instant::now();
         let segment = process_segment(&f.transcript, Some("en"), &recipe, Some(&mut Real(&mut cleaner)), itn.as_deref());

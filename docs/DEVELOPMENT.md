@@ -143,6 +143,19 @@ Hotwords also need a sentencepiece vocabulary. The Parakeet download has only `t
 
 The 0.76 point WER gap is one word: "4.30pm" against "4.30 pm". Score 3.0 capitalized words that start like a term ("Ship", "Three Things", "Wrote"), which WER does not see, so Quill uses 1.5. No speech was dropped after the synthetic pauses. Paired over 5 passes, hotwords added a median of 55 ms per clip (15%; per-clip medians 34 to 75 ms).
 
+### Vocabulary by sound
+
+Vocabulary also matches words that sound like a term, such as "graphina" for Grafana (`quill_core::text::sounds`). It turns spelling into rough English sounds and compares those. A single word is replaced only when Windows' English spelling dictionary doesn't know it; several dictionary words together must match almost exactly, short terms must match more closely than long ones, and two terms that fit equally well leave the text alone. Plain terms are matched before cleanup, everything again after it. English only. Without a Windows English dictionary, every word counts as known.
+
+`quill-bench --vocabulary <dir> [--ordinary <dir>]… [--terms <file>]` counts term hits, wrong terms, and replacements in ordinary text. Results from 2026-12-22 (Parakeet greedy, synthetic voices):
+
+| Set | As written | By sound | Wrong term |
+|---|---|---|---|
+| The 26 terms above | 8/26 | 15/26 | 0 |
+| 28 other names, two voices each | 29/56 | 36/56 | 0 |
+
+"As written" is what vocabulary did before; the 7/26 for greedy above has no vocabulary applied. With about 150 terms active on 9,057 words of ordinary text, 15 words were replaced, and on Parakeet's own transcripts of 93 of the same recordings (6,845 words), 11. All were one product name misheard the same way, and none was wrong. Terms heard as real words, such as Supabase as "Superbase" or Valkey as "Valka", stay as heard: a missed term is easier to live with than a wrong one.
+
 ## Cleanup and model evaluation
 
 Parakeet recognizes speech. S1-mini cleans English through llama.cpp. Other languages bypass cleanup. Preserve the S1-mini system prompt, chat template, greedy sampler, and output budget: `min(1024, floor(input_tokens * 1.3 + 32))`. Retain the cleanup guards and fixture rubrics.

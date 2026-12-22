@@ -10,6 +10,7 @@ pub mod mouse;
 pub mod other_audio;
 pub mod paste;
 pub mod screen;
+pub mod spelling;
 pub mod system;
 pub mod target;
 pub mod icons;

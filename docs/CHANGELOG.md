@@ -6,6 +6,7 @@
 
 - Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
 - Cleanup is up to about twice as fast on a GPU, most of all for long dictations. S1-mini writes the same text; Quill checks several words at a time instead of one.
+- Vocabulary also catches words that sound like a term, such as "graphina" for Grafana, in English. Words in the dictionary are left alone.
 - "Keep insights" also records how long each step of a dictation took: loading, recognition, cleanup, retries, and pasting, and whether the GPU was used. It stays on your PC and never includes your words.
 
 ## [0.3.2] - 2026-11-11

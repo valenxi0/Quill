@@ -25,6 +25,10 @@ impl Controller {
         std::thread::Builder::new()
             .name("quill-dictation".into())
             .spawn(move || {
+                // The dictionary loads per thread; do it while the user talks.
+                if !cfg.recipe.vocabulary.is_empty() {
+                    crate::platform::spelling::is_word("ready");
+                }
                 let mut heard: Vec<Heard> = Vec::new();
                 let mut metrics = Metrics::default();
                 let mut failure: Option<DictationError> = None;
@@ -163,6 +167,7 @@ impl Controller {
             writes_numbers: vd.writes_numbers,
             has_cleanup,
             vocabulary: for_app(&vd.vocabulary, app_exe),
+            knows_word: Some(crate::platform::spelling::is_word),
         };
         if has_cleanup && recipe.directive.is_some() && quill_core::langid::is_english(raw, None) {
             let _ = self.engines.with_cleaner(|_| ());
