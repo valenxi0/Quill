@@ -77,9 +77,6 @@ impl Access {
     }
 }
 
-/// Unload engines after this long without a dictation.
-pub const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
-
 /// Parakeet and S1-mini split each step between their threads and wait for the
 /// last one. On every core, one busy core holds up the whole step.
 const SHARED_CORES: usize = 4;
@@ -251,13 +248,14 @@ impl EngineHost {
         })
     }
 
-    /// Unload everything if idle long enough. Returns whether it did.
-    pub fn unload_if_idle(&self) -> bool {
-        if self.last_used.lock().elapsed() < IDLE_UNLOAD {
-            return false;
-        }
-        self.unload_all();
-        true
+    /// Time since a model was last used or loaded.
+    pub fn idle(&self) -> Duration {
+        self.last_used.lock().elapsed()
+    }
+
+    /// Whether a model is in memory. One in use counts.
+    pub fn any_loaded(&self) -> bool {
+        !self.loaded.lock().is_empty() || self.cleaner.try_lock().is_none_or(|c| c.as_ref().is_some_and(|c| c.is_loaded()))
     }
 
     pub fn unload_all(&self) {

@@ -217,6 +217,5 @@ impl Controller {
         // Sketch's field.
         self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
         self.shell.state_changed();
-        self.schedule_idle_unload();
     }
 }

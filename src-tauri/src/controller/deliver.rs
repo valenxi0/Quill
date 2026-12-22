@@ -164,7 +164,6 @@ impl Controller {
         }
         self.record(cfg, std::slice::from_ref(&result), &raw, &text, metrics, release_to_paste, pasted);
         self.shell.state_changed();
-        self.schedule_idle_unload();
     }
 
     /// Paste the last transcript again, into the app it went to.

@@ -13,6 +13,7 @@ pub mod models;
 pub mod other_audio;
 pub mod pipeline;
 pub mod resample;
+pub mod residency;
 pub mod segments;
 pub mod settings;
 pub mod sketch;

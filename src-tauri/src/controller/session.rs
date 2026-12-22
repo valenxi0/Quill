@@ -257,7 +257,6 @@ impl Controller {
                 *me.warm_error.lock() = Some(e);
             }
             me.shell.state_changed();
-            me.schedule_idle_unload();
         });
         self.spawn_monitor(generation);
     }
@@ -363,7 +362,6 @@ impl Controller {
             if let Some(s) = self.session.lock().take() {
                 drop(s.recording);
             }
-            self.schedule_idle_unload();
         }
     }
 
@@ -392,6 +390,5 @@ impl Controller {
             drop(s.recording);
         }
         self.idle_after(Phase::Cancelled.hold().unwrap_or_default(), seq);
-        self.schedule_idle_unload();
     }
 }

@@ -145,6 +145,7 @@ pub fn run() {
             if settings.enabled && settings.onboarded {
                 controller.warm_selected();
             }
+            controller.spawn_model_keeper();
 
             match launch::command_from_args(&args) {
                 Some(cmd) => controller.command(cmd),

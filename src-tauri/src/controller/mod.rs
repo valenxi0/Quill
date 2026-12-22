@@ -282,12 +282,10 @@ impl Controller {
     /// A failure outside any session (readiness, microphone).
     fn fail(self: &Arc<Self>, error: DictationError) {
         self.outcome(None, self.error_view(&error));
-        self.schedule_idle_unload();
     }
 
     /// A failure of one session; ignored if the session is stale.
     fn fail_session(self: &Arc<Self>, generation: u64, error: DictationError) {
         self.outcome(Some(generation), self.error_view(&error));
-        self.schedule_idle_unload();
     }
 }

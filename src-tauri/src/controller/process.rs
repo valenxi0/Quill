@@ -157,7 +157,6 @@ impl Controller {
         let result = process_segment(raw, None, &recipe, cleaner, self.itn.as_deref());
         let text = prepare(raw, &result.text, context, 0.0, &DeliveryOptions::default()).map_err(|e| e.to_string())?.text;
         let cleanup_note = cleanup_note(std::slice::from_ref(&result));
-        self.schedule_idle_unload();
         Ok((text, cleanup_note))
     }
 }
