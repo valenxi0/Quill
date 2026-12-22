@@ -41,6 +41,22 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
+/// `load_json`, but a file that is there and can't be read is renamed to
+/// `<name>.broken` first, so the next save doesn't replace it.
+pub fn load_json_or_set_aside<T: DeserializeOwned + Default>(path: &Path) -> T {
+    let parsed = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
+        Err(_) => None,
+    };
+    parsed.unwrap_or_else(|| {
+        let mut aside = path.as_os_str().to_owned();
+        aside.push(".broken");
+        let _ = fs::rename(path, aside);
+        T::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +73,21 @@ mod tests {
         assert_eq!(names.len(), 1, "no temp files left behind");
         let missing: Vec<i32> = load_json(&dir.path().join("none.json"));
         assert!(missing.is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        let aside = dir.path().join("x.json.broken");
+        let missing: Vec<i32> = load_json_or_set_aside(&path);
+        assert!(missing.is_empty() && !aside.exists());
+
+        fs::write(&path, "[1, 2").unwrap();
+        let damaged: Vec<i32> = load_json_or_set_aside(&path);
+        assert!(damaged.is_empty());
+        save_json(&path, &vec![3]).unwrap();
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "[1, 2");
+        assert_eq!(load_json_or_set_aside::<Vec<i32>>(&path), vec![3]);
     }
 }
