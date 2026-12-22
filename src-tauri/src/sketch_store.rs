@@ -25,7 +25,7 @@ pub struct Saved {
 /// folders older than a day. `None` if the folder can't be written.
 pub fn save(sheet: Option<&Image>, shots: &[Shot]) -> Option<Saved> {
     let root = crate::paths::sketches_dir();
-    purge(&root);
+    purge();
     let folder = root.join(format!("sketch-{}", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     std::fs::create_dir_all(&folder).ok()?;
     if let Some(sheet) = sheet {
@@ -40,8 +40,9 @@ pub fn save(sheet: Option<&Image>, shots: &[Shot]) -> Option<Saved> {
     Some(Saved { folder, images })
 }
 
-fn purge(root: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(root) else { return };
+/// Delete Sketches older than a day.
+pub fn purge() {
+    let Ok(entries) = std::fs::read_dir(crate::paths::sketches_dir()) else { return };
     let cutoff = SystemTime::now() - KEEP;
     for entry in entries.flatten() {
         let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < cutoff);

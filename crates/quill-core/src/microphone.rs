@@ -41,11 +41,6 @@ impl MicChoice {
         Self { pick: Pick::SystemDefault, name, missing, avoided: None }
     }
 
-    /// The saved mic, found connected.
-    pub fn saved(s: &SavedDevice) -> Self {
-        Self { pick: Pick::Device(s.id.clone()), name: Some(s.name.clone()), missing: None, avoided: None }
-    }
-
     fn device(d: &InputDevice, missing: Option<String>, avoided: Option<String>) -> Self {
         Self { pick: Pick::Device(d.id.clone()), name: Some(d.name.clone()), missing, avoided }
     }
@@ -57,6 +52,25 @@ impl MicChoice {
 pub fn is_bluetooth_instance(instance_id: &str) -> bool {
     let upper = instance_id.to_ascii_uppercase();
     upper.starts_with("BTHENUM\\") || upper.starts_with("BTHHFENUM\\")
+}
+
+/// What `choose` would pick, when that is clear without listing every device,
+/// which is slow. `None` means the list is needed.
+pub fn choose_without_list(
+    saved: Option<&SavedDevice>,
+    avoid_bluetooth: bool,
+    is_connected: impl FnOnce(&str) -> bool,
+    default_is_bluetooth: impl FnOnce() -> bool,
+) -> Option<MicChoice> {
+    match saved {
+        Some(s) => is_connected(&s.id).then(|| MicChoice {
+            pick: Pick::Device(s.id.clone()),
+            name: Some(s.name.clone()),
+            missing: None,
+            avoided: None,
+        }),
+        None => (!avoid_bluetooth || !default_is_bluetooth()).then(|| MicChoice::system_default(None, None)),
+    }
 }
 
 /// `defaults` are Windows' default capture endpoints by role: the console
@@ -168,6 +182,30 @@ mod tests {
 
         let line_default = [dev("bt", "Headset", true), line("mix", "Stereo Mix"), dev("hda", "Laptop mic", false)];
         assert_eq!(choose(&line_default, &["bt", "bt", "bt"], None, true).pick, Pick::Device("hda".into()));
+    }
+
+    #[test]
+    fn the_short_way_picks_the_same_mic() {
+        let devices = [dev("usb", "Desk mic", false), dev("bt", "Headset", true), line("mix", "Stereo Mix")];
+        let mut answered = 0;
+        for saved in [None, Some(saved("usb", "Desk mic")), Some(saved("bt", "Headset")), Some(saved("gone", "Yeti"))] {
+            for default in ["usb", "bt", "mix", "unknown"] {
+                for avoid in [false, true] {
+                    let find = |id: &str| devices.iter().find(|d| d.id == id);
+                    let short = choose_without_list(
+                        saved.as_ref(),
+                        avoid,
+                        |id| find(id).is_some(),
+                        || find(default).is_some_and(|d| d.bluetooth),
+                    );
+                    let Some(short) = short else { continue };
+                    answered += 1;
+                    let full = choose(&devices, &[default], saved.as_ref(), avoid);
+                    assert_eq!((short.pick, short.missing, short.avoided), (full.pick, full.missing, full.avoided));
+                }
+            }
+        }
+        assert_eq!(answered, 23);
     }
 
     #[test]

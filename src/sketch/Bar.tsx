@@ -21,7 +21,7 @@ export default function Bar() {
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const un = on<SketchView>("sketch-view", setView);
+    const un = on("sketch-view", setView);
     api.sketchState().then((v) => v && setView(v));
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => {

@@ -1,5 +1,5 @@
 
-use quill_core::microphone::{choose, is_bluetooth_instance, InputDevice, MicChoice};
+use quill_core::microphone::{choose, choose_without_list, is_bluetooth_instance, InputDevice, MicChoice};
 use quill_core::settings::SavedDevice;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -108,17 +108,12 @@ fn is_active_input(e: &IMMDeviceEnumerator, id: &str) -> bool {
 
 pub fn resolve(saved: Option<&SavedDevice>, avoid_bluetooth: bool) -> MicChoice {
     let Ok(e) = enumerator() else { return MicChoice::system_default(None, None) };
-    if let Some(s) = saved {
-        if is_active_input(&e, &s.id) {
-            return MicChoice::saved(s);
-        }
-    } else if !avoid_bluetooth {
-        return MicChoice::system_default(None, None);
-    } else {
+    let default_is_bluetooth = || {
         let default = unsafe { e.GetDefaultAudioEndpoint(eCapture, eConsole) }.ok().and_then(|d| id_of(&d));
-        if default.is_none_or(|id| !is_bluetooth(&id)) {
-            return MicChoice::system_default(None, None);
-        }
+        default.is_some_and(|id| is_bluetooth(&id))
+    };
+    if let Some(choice) = choose_without_list(saved, avoid_bluetooth, |id| is_active_input(&e, id), default_is_bluetooth) {
+        return choice;
     }
     let (devices, defaults) = inputs();
     let defaults: Vec<&str> = defaults.iter().map(String::as_str).collect();

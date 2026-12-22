@@ -5,11 +5,13 @@ use std::sync::Arc;
 use quill_core::engines::{AssetId, EngineId};
 use quill_core::history::HistoryEntry;
 use quill_core::settings::{CleanupLevel, Hotkey, PillStyle, Settings, ShortcutSlot};
+use quill_core::state::Phase;
 use quill_core::stats::{Insights, Stats};
 use quill_core::text::vocabulary::{apply_by_sound, parse_list_for_app, protect_snippets, EntryKind, Piece, VocabEntry};
 use tauri::{AppHandle, State};
 
 use crate::app::{self, notify, Quill, UiState};
+use crate::platform::target::{open_apps, KnownApp};
 
 type Q<'a> = State<'a, Arc<Quill>>;
 
@@ -217,22 +219,28 @@ pub fn clear_history(app: AppHandle, q: Q) {
 
 /// An icon for an app Quill only knows by file name: from an open window,
 /// else from wherever the app is installed.
-fn icon_for(exe: &str, open: &[crate::platform::target::KnownApp]) -> Option<String> {
+fn icon_for(exe: &str, open: &[KnownApp]) -> Option<String> {
     open.iter()
         .find(|a| a.exe.eq_ignore_ascii_case(exe))
         .and_then(|a| a.icon.clone())
         .or_else(|| crate::platform::apps::find_exe(exe).and_then(|path| crate::platform::icons::file_icon(&path)))
 }
 
-/// Keep found icons in the stats, so they are looked up once.
-fn save_icons(q: &Q, found: &[(String, String)]) {
+/// Look up the icons that are missing, and keep them in the stats so they
+/// are looked up once.
+fn fill_icons<'a>(q: &Q, open: &[KnownApp], apps: impl Iterator<Item = (&'a str, &'a mut Option<String>)>) {
+    let mut found = Vec::new();
+    for (exe, icon) in apps.filter(|(_, icon)| icon.is_none()) {
+        *icon = icon_for(exe, open);
+        found.extend(icon.clone().map(|i| (exe.to_lowercase(), i)));
+    }
     if found.is_empty() {
         return;
     }
     q.stores.stats.update(|s| {
         for month in s.months.values_mut() {
-            for (exe, icon) in found {
-                if let Some(app) = month.get_mut(&exe.to_lowercase()) {
+            for (exe, icon) in &found {
+                if let Some(app) = month.get_mut(exe) {
                     app.icon = Some(icon.clone());
                 }
             }
@@ -246,21 +254,12 @@ pub fn get_insights(q: Q) -> Insights {
     if insights.apps.iter().all(|a| a.icon.is_some()) {
         return insights;
     }
-    let open = crate::platform::target::open_apps();
-    let mut found = Vec::new();
-    for app in insights.apps.iter_mut().filter(|a| a.icon.is_none()) {
-        app.icon = icon_for(&app.exe, &open);
-        if let Some(icon) = &app.icon {
-            found.push((app.exe.clone(), icon.clone()));
-        }
-    }
-    save_icons(&q, &found);
+    fill_icons(&q, &open_apps(), insights.apps.iter_mut().map(|a| (a.exe.as_str(), &mut a.icon)));
     insights
 }
 
 #[tauri::command(async)]
-pub fn get_known_apps(q: Q) -> Vec<crate::platform::target::KnownApp> {
-    use crate::platform::target::{open_apps, KnownApp};
+pub fn get_known_apps(q: Q) -> Vec<KnownApp> {
     let mut apps = std::collections::BTreeMap::new();
     q.stores.stats.read(|s| {
         for month in s.months.values() {
@@ -281,15 +280,9 @@ pub fn get_known_apps(q: Q) -> Vec<crate::platform::target::KnownApp> {
         app.icon = app.icon.or(known);
         apps.insert(app.exe.clone(), app);
     }
-    let mut found = Vec::new();
-    for app in apps.values_mut().filter(|a| a.icon.is_none() && !a.exe.is_empty()) {
-        app.icon = icon_for(&app.exe, &open);
-        if let Some(icon) = &app.icon {
-            found.push((app.exe.clone(), icon.clone()));
-        }
-    }
-    save_icons(&q, &found);
-    let mut apps: Vec<_> = apps.into_values().filter(|a| !a.exe.is_empty()).collect();
+    apps.remove("");
+    fill_icons(&q, &open, apps.values_mut().map(|a| (a.exe.as_str(), &mut a.icon)));
+    let mut apps: Vec<_> = apps.into_values().collect();
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
 }
@@ -334,14 +327,12 @@ pub fn accept_suggestion(app: AppHandle, q: Q, from: String, to: String, app_exe
     s.voice_dictation.vocabulary.push(entry);
     q.apply_settings(&app, s);
     q.stores.corrections.update(|c| c.dismiss_for_app(&from, &to, app_exe.as_deref()));
-    crate::overlay::set_interactive(&app, false);
     notify(&app);
 }
 
 #[tauri::command]
 pub fn dismiss_suggestion(app: AppHandle, q: Q, from: String, to: String, app_exe: Option<String>) {
     q.stores.corrections.update(|c| c.dismiss_for_app(&from, &to, app_exe.as_deref()));
-    crate::overlay::set_interactive(&app, false);
     notify(&app);
 }
 
@@ -352,9 +343,12 @@ pub fn forget_corrections(app: AppHandle, q: Q) {
 }
 
 #[tauri::command]
-pub fn hide_overlay(app: AppHandle) {
+pub fn hide_overlay(app: AppHandle, q: Q) {
     crate::overlay::set_interactive(&app, false);
-    crate::overlay::hide(&app);
+    // A failed update reports back late; a dictation may be on the pill by then.
+    if q.controller.phase() == Phase::Idle {
+        crate::overlay::hide(&app);
+    }
 }
 
 #[tauri::command]

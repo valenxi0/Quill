@@ -1,7 +1,6 @@
 //! The app's shared state, what Settings shows, and the shell that connects
 //! the controller to windows, the tray, and events.
 
-use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,9 +19,10 @@ use crate::engines::EngineHost;
 use crate::models::ModelManager;
 use crate::platform::hotkey::{now_ms, HookEvent, HotkeyHook};
 use crate::platform::mouse::ButtonHook;
+use crate::overlay::{self, Prompt};
 use crate::shell::Shell;
 use crate::stores::Stores;
-use crate::{overlay, tray};
+use crate::{sketch_windows, tray};
 
 pub struct Quill {
     pub controller: Arc<Controller>,
@@ -315,13 +315,10 @@ impl Quill {
         notify(app);
     }
 
-    pub fn set_engine(&self, engine: EngineId) {
-        let app = APP.lock().clone();
+    pub fn set_engine(&self, app: &AppHandle, engine: EngineId) {
         let mut s = self.stores.settings.get();
         s.voice_dictation.engine = engine;
-        if let Some(app) = app {
-            self.apply_settings(&app, s);
-        }
+        self.apply_settings(app, s);
     }
 }
 
@@ -338,12 +335,6 @@ pub fn set_autostart(app: &AppHandle, on: bool) {
             log::warn!("autostart path: {e}");
         }
     }
-}
-
-static APP: Mutex<Option<AppHandle>> = Mutex::new(None);
-
-pub fn remember_app(app: &AppHandle) {
-    *APP.lock() = Some(app.clone());
 }
 
 /// Tell Settings to refetch, and refresh the tray.
@@ -443,13 +434,6 @@ pub fn end_capture(q: &Quill) {
 /// Connects the controller to Tauri.
 pub struct TauriShell {
     pub app: AppHandle,
-    suggestion_seq: Arc<std::sync::atomic::AtomicU64>,
-}
-
-impl TauriShell {
-    pub fn new(app: AppHandle) -> Self {
-        Self { app, suggestion_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)) }
-    }
 }
 
 impl Shell for TauriShell {
@@ -481,72 +465,40 @@ impl Shell for TauriShell {
     }
 
     fn suggest(&self, pair: &CorrectionPair) {
-        let seq = self.suggestion_seq.fetch_add(1, SeqCst) + 1;
-        let app = self.app.clone();
-        let pair = pair.clone();
-        // Never interrupt a dictation in progress.
-        let q = app.state::<Arc<Quill>>().inner().clone();
-        if q.controller.phase() != Phase::Idle {
-            return;
-        }
-        let _ = app.emit_to(overlay::LABEL, "suggestion", &pair);
-        overlay::set_interactive(&app, true);
-        overlay::show(&app);
-        let counter = self.suggestion_seq.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(8));
-            let q = app.state::<Arc<Quill>>().inner().clone();
-            if counter.load(SeqCst) == seq && q.controller.phase() == Phase::Idle {
-                let _ = app.emit_to(overlay::LABEL, "suggestion-dismissed", ());
-                overlay::set_interactive(&app, false);
-                overlay::hide(&app);
-            }
-        });
+        overlay::offer(&self.app, Prompt::Suggestion { pair: pair.clone() }, Duration::from_secs(8));
     }
 
     fn sketch_show(&self, monitor: &crate::platform::screen::Monitor, view: &crate::sketch::SketchView) {
-        crate::sketch_windows::show(&self.app, monitor, view);
+        sketch_windows::show(&self.app, monitor, view);
     }
 
     fn sketch_view(&self, view: &crate::sketch::SketchView) {
-        let _ = self.app.emit_to(crate::sketch_windows::BAR, "sketch-view", view);
+        sketch_windows::set_view(&self.app, view);
     }
 
     fn sketch_live(&self, points: &[(f32, f32)]) {
-        self.sketch_ink("sketch-live", points);
+        sketch_windows::draw_live(&self.app, points);
     }
 
     fn sketch_commit(&self, points: &[(f32, f32)], label: &str) {
-        self.sketch_ink("sketch-commit", Mark { points, label });
+        sketch_windows::add_mark(&self.app, points, label);
     }
 
     fn sketch_undo(&self) {
-        self.sketch_ink("sketch-undo", ());
+        sketch_windows::undo_mark(&self.app);
     }
 
     fn sketch_pen(&self, on: bool) {
-        crate::sketch_windows::set_pen(&self.app, on);
+        sketch_windows::set_pen(&self.app, on);
     }
 
     fn sketch_bar_rect(&self) -> Option<(i32, i32, i32, i32)> {
-        crate::sketch_windows::bar_rect_now(&self.app)
+        sketch_windows::bar_rect_now(&self.app)
     }
 
     fn sketch_hide(&self) {
-        crate::sketch_windows::hide(&self.app);
+        sketch_windows::hide(&self.app);
     }
-}
-
-impl TauriShell {
-    fn sketch_ink(&self, event: &str, payload: impl serde::Serialize + Clone) {
-        let _ = self.app.emit_to(crate::sketch_windows::INK, event, payload);
-    }
-}
-
-#[derive(Clone, serde::Serialize)]
-struct Mark<'a> {
-    points: &'a [(f32, f32)],
-    label: &'a str,
 }
 
 /// Drop expired history records; writes the file only when one expired.

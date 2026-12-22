@@ -9,13 +9,15 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::app::{notify, Quill};
+use crate::overlay::{self, Prompt};
 
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+const OFFER_FOR: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -99,29 +101,14 @@ pub fn spawn_checker(app: AppHandle) {
 /// Show "Quill X is available" once per version, only when idle.
 fn offer(app: &AppHandle, info: &UpdateInfo) {
     let q = app.state::<Arc<Quill>>().inner().clone();
-    {
-        let mut offered = q.updates.offered.lock();
-        if offered.as_deref() == Some(info.version.as_str()) {
-            return;
-        }
-        if q.controller.phase() != quill_core::state::Phase::Idle {
-            return; // Tray and Settings still offer it.
-        }
+    let mut offered = q.updates.offered.lock();
+    if offered.as_deref() == Some(info.version.as_str()) {
+        return;
+    }
+    // Tray and Settings offer it either way.
+    if overlay::offer(app, Prompt::Update { info: info.clone() }, OFFER_FOR) {
         *offered = Some(info.version.clone());
     }
-    let _ = app.emit_to(crate::overlay::LABEL, "update-available", info);
-    crate::overlay::set_interactive(app, true);
-    crate::overlay::show(app);
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(15));
-        let q = app.state::<Arc<Quill>>().inner().clone();
-        if q.controller.phase() == quill_core::state::Phase::Idle && !q.updates.installing() {
-            let _ = app.emit_to(crate::overlay::LABEL, "update-dismissed", ());
-            crate::overlay::set_interactive(&app, false);
-            crate::overlay::hide(&app);
-        }
-    });
 }
 
 /// Download, verify, and run the new installer; Quill relaunches after it.

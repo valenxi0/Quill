@@ -2,12 +2,11 @@
 // recorded, the stroke being drawn, and finished marks that fade a moment
 // after they are drawn. Points arrive from Rust in this window's CSS pixels.
 import { useEffect, useRef, useState } from "react";
-import { api, on } from "../lib/api";
+import { api, on, type Point } from "../lib/api";
 
-type Pt = [number, number];
 interface Mark {
   id: number;
-  points: Pt[];
+  points: Point[];
   label: string;
 }
 
@@ -17,7 +16,7 @@ const FADE_MS = 500;
 const INK = "rgb(255 59 48)";
 
 /** Quadratic curves through the midpoints, like the screenshots get. */
-function smoothPath(points: Pt[]): string {
+function smoothPath(points: Point[]): string {
   if (points.length < 2) return "";
   const at = (i: number) => points[i]!;
   let d = `M${at(0)[0]} ${at(0)[1]}`;
@@ -34,7 +33,7 @@ function smoothPath(points: Pt[]): string {
 export default function Ink() {
   const [active, setActive] = useState(false);
   const [pen, setPen] = useState(false);
-  const [live, setLive] = useState<Pt[]>([]);
+  const [live, setLive] = useState<Point[]>([]);
   const [marks, setMarks] = useState<Mark[]>([]);
   const nextId = useRef(1);
 
@@ -51,9 +50,9 @@ export default function Ink() {
         setPen(false);
         setLive([]);
       }),
-      on<Pt[]>("sketch-live", setLive),
-      on<boolean>("sketch-pen", setPen),
-      on<{ points: Pt[]; label: string }>("sketch-commit", ({ points, label }) => {
+      on("sketch-live", setLive),
+      on("sketch-pen", setPen),
+      on("sketch-commit", ({ points, label }) => {
         const id = nextId.current++;
         setMarks((m) => [...m, { id, points, label }]);
         setTimeout(() => setMarks((m) => m.filter((x) => x.id !== id)), HOLD_MS + FADE_MS);
@@ -110,7 +109,7 @@ function Glow({ strong }: { strong: boolean }) {
 }
 
 /** The mark's time, up and to the left of where it began. */
-function Tag({ at, text }: { at: Pt; text: string }) {
+function Tag({ at, text }: { at: Point; text: string }) {
   return (
     <span
       className="absolute rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums text-white"

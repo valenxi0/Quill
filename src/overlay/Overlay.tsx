@@ -1,6 +1,6 @@
 // The status pill. Redraws only on level updates; nothing animates while idle.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api, on, type AppContext, type CorrectionPair, type DictationView, type Phase, type PillStyle, type UpdateInfo } from "../lib/api";
+import { api, on, type AppContext, type CorrectionPair, type DictationView, type Phase, type PillStyle, type Prompt, type UpdateInfo } from "../lib/api";
 import { DotScope } from "./dotScope/DotScope";
 import { tuningFor, type Stage } from "./dotScope/scope";
 import { METER_HISTORY, METERS, type MeterStyle } from "./meters";
@@ -14,9 +14,8 @@ function isActive(view: DictationView | null): view is ActiveView {
 
 export default function Overlay({ preview }: { preview?: DictationView }) {
   const [view, setView] = useState<DictationView | null>(preview ?? null);
-  const [suggestion, setSuggestion] = useState<CorrectionPair | null>(null);
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [reduced, setReduced] = useState(false);
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [heard, setHeard] = useState("");
   const [pillStyle, setPillStyle] = useState<PillStyle>("bars");
   // Counts recordings, so each one starts a fresh Dots plate.
@@ -31,22 +30,20 @@ export default function Overlay({ preview }: { preview?: DictationView }) {
     };
     readLook();
     const subs = [
-      on<DictationView>("dictation", (v) => {
+      on("dictation", (v) => {
         setView(v);
-        if (v.phase !== "idle") setSuggestion(null);
+        if (v.phase !== "idle") setPrompt(null);
         if (v.phase !== "recording") setHeard("");
         if (v.phase === "recording") readLook();
         if (v.phase === "recording" && lastPhase.current !== "recording") setTake((t) => t + 1);
         lastPhase.current = v.phase;
       }),
-      on<CorrectionPair>("suggestion", (p) => {
-        setSuggestion(p);
+      on("prompt", (p) => {
+        setPrompt(p);
         api.animationsEnabled().then((a) => setReduced(!a));
       }),
-      on("suggestion-dismissed", () => setSuggestion(null)),
-      on<UpdateInfo>("update-available", setUpdate),
-      on("update-dismissed", () => setUpdate(null)),
-      on<string>("preview", setHeard),
+      on("prompt-dismissed", () => setPrompt(null)),
+      on("preview", setHeard),
     ];
     return () => subs.forEach((p) => p.then((f) => f()));
   }, []);
@@ -56,8 +53,13 @@ export default function Overlay({ preview }: { preview?: DictationView }) {
   }, [reduced]);
 
   const phase = view?.phase ?? "idle";
-  if (update && phase === "idle") return <UpdatePrompt info={update} onDone={() => setUpdate(null)} />;
-  if (suggestion && phase === "idle") return <Suggestion pair={suggestion} onDone={() => setSuggestion(null)} />;
+  if (prompt && phase === "idle") {
+    const done = () => {
+      setPrompt(null);
+      api.hideOverlay();
+    };
+    return prompt.kind === "update" ? <UpdatePrompt info={prompt.info} onDone={done} /> : <Suggestion pair={prompt.pair} onDone={done} />;
+  }
   if (!isActive(view)) return null;
   if (pillStyle === "dots") return <DotsPill key={take} view={view} heard={heard} reduced={reduced} />;
 
@@ -131,7 +133,7 @@ function Heard({ heard, context, max = CAPTION_MAX }: { heard: string; context: 
 function useMicLoudness() {
   const db = useRef(-90);
   useEffect(() => {
-    const un = on<number>("level", (level) => {
+    const un = on("level", (level) => {
       // Quill's level maps -50..0 dBFS onto 0..1; 0 is anything quieter.
       db.current = level > 0 ? level * 50 - 50 : -90;
     });
@@ -266,7 +268,7 @@ function Listening({ context, heard, pillStyle, reduced }: { context: AppContext
     // Track the room's background noise so silence reads as flat. The floor
     // follows quiet moments quickly and creeps up slowly during speech.
     let floor = 1;
-    const un = on<number>("level", (level) => {
+    const un = on("level", (level) => {
       floor = level < floor ? level : Math.min(level, floor + 0.004);
       const voice = Math.min(1, Math.max(0, (level - floor - 0.06) / 0.45));
       setLevels((prev) => [...prev.slice(1), voice]);
@@ -301,10 +303,6 @@ function Dots() {
 
 function UpdatePrompt({ info, onDone }: { info: UpdateInfo; onDone: () => void }) {
   const [installing, setInstalling] = useState(false);
-  const later = () => {
-    onDone();
-    api.hideOverlay();
-  };
   return (
     <div className="flex h-screen items-end justify-center pb-2">
       <Pill>
@@ -317,14 +315,14 @@ function UpdatePrompt({ info, onDone }: { info: UpdateInfo; onDone: () => void }
           </span>
         ) : (
           <>
-            <button className="rounded-full px-2 py-0.5 text-white/70 hover:bg-white/10" onClick={later}>
+            <button className="rounded-full px-2 py-0.5 text-white/70 hover:bg-white/10" onClick={onDone}>
               Later
             </button>
             <button
               className="rounded-full bg-[#0a84ff] px-2.5 py-0.5 hover:brightness-110"
               onClick={() => {
                 setInstalling(true);
-                api.installUpdate().catch(later);
+                api.installUpdate().catch(onDone);
               }}
             >
               Update
@@ -338,10 +336,7 @@ function UpdatePrompt({ info, onDone }: { info: UpdateInfo; onDone: () => void }
 
 function Suggestion({ pair, onDone }: { pair: CorrectionPair; onDone: () => void }) {
   const finish = (accept: boolean) => {
-    (accept ? api.acceptSuggestion(pair.from, pair.to, pair.appExe ?? null) : api.dismissSuggestion(pair.from, pair.to, pair.appExe ?? null)).finally(() => {
-      onDone();
-      api.hideOverlay();
-    });
+    (accept ? api.acceptSuggestion(pair.from, pair.to, pair.appExe ?? null) : api.dismissSuggestion(pair.from, pair.to, pair.appExe ?? null)).finally(onDone);
   };
   return (
     <div className="flex h-screen items-end justify-center pb-2">

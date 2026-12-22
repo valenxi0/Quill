@@ -6,6 +6,7 @@ pub mod bench;
 mod commands;
 mod controller;
 mod engines;
+mod floating;
 mod launch;
 mod models;
 mod overlay;
@@ -55,8 +56,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
-            app::remember_app(&handle);
             platform::other_audio::restore_pending();
+            sketch_store::purge();
 
             let stores = Arc::new(Stores::open());
             if first_run {
@@ -88,7 +89,7 @@ pub fn run() {
                 engines.clone(),
                 models.clone(),
                 hook,
-                Arc::new(TauriShell::new(handle.clone())),
+                Arc::new(TauriShell { app: handle.clone() }),
                 quill_core::text::numbers::default_itn(),
                 preferred_languages.clone(),
             );

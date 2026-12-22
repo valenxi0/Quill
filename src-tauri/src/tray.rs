@@ -98,7 +98,7 @@ pub fn create(app: &AppHandle, quill: &Quill) -> tauri::Result<()> {
                 other => {
                     if let Some(engine) = other.strip_prefix("engine:") {
                         if let Ok(engine) = serde_json::from_value(serde_json::Value::String(engine.into())) {
-                            quill.set_engine(engine);
+                            quill.set_engine(app, engine);
                         }
                     }
                 }

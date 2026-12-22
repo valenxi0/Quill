@@ -2,59 +2,39 @@
 //! bar with the controls. Both are created on first use, then hidden and
 //! reused. Neither takes focus, and both are left out of screenshots.
 
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::time::Duration;
+
 use parking_lot::Mutex;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SW_HIDE,
-    SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetWindowRect, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SW_SHOWNOACTIVATE,
 };
 
+use crate::floating::{self, hwnd};
 use crate::platform::screen::{self, Monitor};
 use crate::sketch::{bar_rect, SketchView};
 
-pub const INK: &str = "sketch-ink";
-pub const BAR: &str = "sketch-bar";
+const INK: &str = "sketch-ink";
+const BAR: &str = "sketch-bar";
 
 /// Where the user last dragged the bar, as a physical rect, kept while Quill runs.
 static BAR_SPOT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 
-fn hwnd(app: &AppHandle, label: &str) -> Option<HWND> {
-    let w = app.get_webview_window(label)?;
-    Some(HWND(w.hwnd().ok()?.0))
-}
+/// Counts Sketches, so hiding one never hides the next.
+static SHOWN: AtomicU64 = AtomicU64::new(0);
 
-fn no_activate(h: HWND) {
-    unsafe {
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let next = ex | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST).0 as isize;
-        if next != ex {
-            SetWindowLongPtrW(h, GWL_EXSTYLE, next);
-        }
-    }
+#[derive(Clone, Serialize)]
+struct Mark<'a> {
+    points: &'a [(f32, f32)],
+    label: &'a str,
 }
 
 fn ensure(app: &AppHandle, label: &str, mode: &str) -> tauri::Result<()> {
-    if app.get_webview_window(label).is_some() {
-        return Ok(());
-    }
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("sketch.html?mode={mode}").into()))
-        .title("Quill Sketch")
-        .inner_size(400.0, 100.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .focusable(false)
-        .visible(false)
-        .build()?;
-    let h = HWND(window.hwnd()?.0);
-    no_activate(h);
-    if label == INK {
-        window.set_ignore_cursor_events(true)?;
+    if app.get_webview_window(label).is_none() {
+        floating::build(app, label, &format!("sketch.html?mode={mode}"), "Quill Sketch", (400.0, 100.0))?;
     }
     Ok(())
 }
@@ -62,6 +42,7 @@ fn ensure(app: &AppHandle, label: &str, mode: &str) -> tauri::Result<()> {
 /// Create both windows ahead of time, so the first Sketch opens at once.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     ensure(app, INK, "ink")?;
+    floating::set_clickable(app, INK, false);
     ensure(app, BAR, "bar")
 }
 
@@ -104,8 +85,8 @@ fn bar_spot(m: &Monitor) -> (i32, i32, i32, i32) {
 /// The dictation pill stays out of Sketch screenshots, and only those: the
 /// rest of the time it shows in the user's own screenshots and recordings.
 fn pill_capturable(app: &AppHandle, capturable: bool) {
-    if let Some(h) = crate::overlay::own_hwnd(app) {
-        screen::set_capturable(HWND(h as *mut _), capturable);
+    if let Some(h) = hwnd(app, crate::overlay::LABEL) {
+        screen::set_capturable(h, capturable);
     }
 }
 
@@ -114,32 +95,41 @@ pub fn show(app: &AppHandle, m: &Monitor, view: &SketchView) {
         log::warn!("sketch windows: {e}");
         return;
     }
+    SHOWN.fetch_add(1, SeqCst);
     pill_capturable(app, false);
-    let _ = app.emit_to(INK, "sketch-start", m.scale);
-    let _ = app.emit_to(BAR, "sketch-view", view);
-    if let Some(w) = app.get_webview_window(INK) {
-        let _ = w.set_ignore_cursor_events(true);
-    }
+    let _ = app.emit_to(INK, "sketch-start", ());
+    set_view(app, view);
     // The bar goes on top of the ink, so it stays clickable while Draw is on.
     if let Some(h) = hwnd(app, INK) {
-        no_activate(h);
+        floating::keep_inactive(h);
         place(h, (m.left, m.top, m.left + m.width, m.top + m.height));
     }
     if let Some(h) = hwnd(app, BAR) {
-        no_activate(h);
+        floating::keep_inactive(h);
         place(h, bar_spot(m));
     }
+}
+
+pub fn set_view(app: &AppHandle, view: &SketchView) {
+    let _ = app.emit_to(BAR, "sketch-view", view);
+}
+
+pub fn draw_live(app: &AppHandle, points: &[(f32, f32)]) {
+    let _ = app.emit_to(INK, "sketch-live", points);
+}
+
+pub fn add_mark(app: &AppHandle, points: &[(f32, f32)], label: &str) {
+    let _ = app.emit_to(INK, "sketch-commit", Mark { points, label });
+}
+
+pub fn undo_mark(app: &AppHandle) {
+    let _ = app.emit_to(INK, "sketch-undo", ());
 }
 
 /// With Draw on, the ink layer takes the clicks (and shows a crosshair), so
 /// dragging draws instead of reaching the app underneath.
 pub fn set_pen(app: &AppHandle, on: bool) {
-    if let Some(w) = app.get_webview_window(INK) {
-        let _ = w.set_ignore_cursor_events(!on);
-    }
-    if let Some(h) = hwnd(app, INK) {
-        no_activate(h);
-    }
+    floating::set_clickable(app, INK, on);
     let _ = app.emit_to(INK, "sketch-pen", on);
 }
 
@@ -149,23 +139,19 @@ pub fn hide(app: &AppHandle) {
     }
     pill_capturable(app, true);
     let _ = app.emit_to(INK, "sketch-end", ());
-    if let Some(w) = app.get_webview_window(INK) {
-        let _ = w.set_ignore_cursor_events(true);
-    }
-    // The ink fades out first.
+    floating::set_clickable(app, INK, false);
+    let number = SHOWN.load(SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Some(h) = hwnd(&app, BAR) {
-            unsafe {
-                let _ = ShowWindow(h, SW_HIDE);
+        let hide = |label| {
+            if SHOWN.load(SeqCst) == number {
+                floating::hide(&app, label);
             }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(380));
-        if let Some(h) = hwnd(&app, INK) {
-            unsafe {
-                let _ = ShowWindow(h, SW_HIDE);
-            }
-        }
+        };
+        hide(BAR);
+        // The ink fades out first.
+        std::thread::sleep(Duration::from_millis(380));
+        hide(INK);
     });
 }
 
@@ -176,8 +162,8 @@ fn showing_sketch_restores_transparency() {
     use windows::Win32::Graphics::Dwm::DwmFlush;
     use windows::Win32::Graphics::Gdi::UpdateWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, IsWindowVisible, SetWindowDisplayAffinity,
-        WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE, WINDOW_STYLE, WS_POPUP,
+        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, IsWindowVisible, SetWindowDisplayAffinity, SW_HIDE,
+        WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE, WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     const SS_BLACKRECT: WINDOW_STYLE = WINDOW_STYLE(4);

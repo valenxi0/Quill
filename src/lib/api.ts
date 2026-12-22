@@ -324,8 +324,32 @@ export const api = {
   openReleases: () => invoke<void>("open_releases"),
 };
 
-export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
-  return listen<T>(event, (e) => handler(e.payload));
+/** Something the pill offers between dictations. */
+export type Prompt = { kind: "suggestion"; pair: CorrectionPair } | { kind: "update"; info: UpdateInfo };
+
+/** A point in the ink layer's CSS pixels. */
+export type Point = [number, number];
+
+/** Every event Rust sends, by name. */
+interface Events {
+  "state-changed": null;
+  "history-changed": null;
+  dictation: DictationView;
+  level: number;
+  preview: string;
+  prompt: Prompt;
+  "prompt-dismissed": null;
+  "sketch-start": null;
+  "sketch-end": null;
+  "sketch-view": SketchView;
+  "sketch-live": Point[];
+  "sketch-commit": { points: Point[]; label: string };
+  "sketch-undo": null;
+  "sketch-pen": boolean;
+}
+
+export function on<E extends keyof Events>(event: E, handler: (payload: Events[E]) => void): Promise<UnlistenFn> {
+  return listen<Events[E]>(event, (e) => handler(e.payload));
 }
 
 export const LINKS = ["quill://start", "quill://stop", "quill://toggle", "quill://cancel", "quill://paste-last"] as const;
