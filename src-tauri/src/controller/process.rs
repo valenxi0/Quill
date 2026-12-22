@@ -103,7 +103,7 @@ impl Controller {
         let mut languages = heard.iter().map(|h| h.language.as_deref());
         let first = languages.next().flatten();
         let language = first.filter(|l| languages.all(|o| o == Some(*l)));
-        if info.has_cleanup && cfg.recipe.directive.is_some() && quill_core::langid::is_english(&raw, language) {
+        if info.has_cleanup && cfg.recipe.cleans(&raw, language) {
             if let Ok((accelerator, access)) = self.engines.with_cleaner(|c| c.accelerator()) {
                 add_access(metrics, access);
                 metrics.cleanup_accelerator = accelerator;
@@ -146,11 +146,10 @@ impl Controller {
             layout_cues: vd.layout_cues,
             context,
             writes_numbers: vd.writes_numbers,
-            has_cleanup,
             vocabulary: for_app(&vd.vocabulary, app_exe),
             knows_word: Some(spelling::is_word),
         };
-        if has_cleanup && recipe.directive.is_some() && quill_core::langid::is_english(raw, None) {
+        if has_cleanup && recipe.cleans(raw, None) {
             let _ = self.engines.with_cleaner(|_| ());
         }
         let mut cleaner = EngineCleaner(&self.engines);

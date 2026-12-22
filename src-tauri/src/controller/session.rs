@@ -7,12 +7,12 @@ use quill_core::context::classify;
 use quill_core::engines::{recognition_language, Recognizer};
 use quill_core::errors::DictationError;
 use quill_core::pipeline::{protected_terms, Recipe};
-use quill_core::segments::{EarlySegmenter, SAMPLE_RATE};
+use quill_core::segments::EarlySegmenter;
+use quill_core::speech::{has_speech, rms_dbfs, SAMPLE_RATE};
 use quill_core::text::continuation::continuation;
 use quill_core::text::directive::Directive;
 use quill_core::settings::{level_for_app, CleanupLevel};
 use quill_core::state::{Action, Binding, Input, Phase};
-use quill_core::text::finish::{has_speech, rms_dbfs};
 use quill_core::text::vocabulary::{app_terms_first, for_app, vocabulary_terms};
 
 use crate::audio::{AudioError, Recording};
@@ -161,7 +161,6 @@ impl Controller {
             layout_cues: vd.layout_cues,
             context,
             writes_numbers: vd.writes_numbers,
-            has_cleanup: info.has_cleanup,
             vocabulary,
             knows_word: Some(spelling::is_word),
         };
@@ -314,7 +313,7 @@ impl Controller {
             let _ = s.worker.send(Job::Sketch { samples, speech, session, stopped });
             return;
         }
-        if !has_speech(&samples, SAMPLE_RATE as u32) {
+        if !has_speech(&samples) {
             self.fail_session(s.generation, DictationError::NoSpeech);
             return;
         }

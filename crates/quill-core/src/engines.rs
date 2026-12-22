@@ -208,11 +208,12 @@ pub fn cohere_auto_language(preferred: &[String]) -> &'static str {
 /// 639-1 code.
 pub fn recognition_language(engine: EngineId, setting: &str, preferred: &[String]) -> Option<String> {
     let pinned = (setting != "auto" && language_name(setting).is_some()).then(|| setting.to_string());
-    match engine {
-        EngineId::ParakeetS1 => None,
-        EngineId::WhisperBase | EngineId::WhisperTiny => Some("en".into()),
-        EngineId::WhisperTurbo => pinned,
-        EngineId::CohereTranscribe => Some(pinned.unwrap_or_else(|| cohere_auto_language(preferred).into())),
+    let info = engine.info();
+    match info.recognizer {
+        _ if info.english_only => Some("en".into()),
+        Recognizer::Parakeet => None,
+        Recognizer::Whisper => pinned,
+        Recognizer::Cohere => Some(pinned.unwrap_or_else(|| cohere_auto_language(preferred).into())),
     }
 }
 

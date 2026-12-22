@@ -2,7 +2,8 @@
 
 use std::f64::consts::PI;
 
-pub const TARGET_RATE: u32 = 16_000;
+use crate::speech::SAMPLE_RATE;
+
 /// Zero crossings of the sinc kernel on each side.
 const ZERO_CROSSINGS: f64 = 16.0;
 
@@ -19,7 +20,7 @@ pub struct Resampler {
 
 impl Resampler {
     pub fn new(in_rate: u32) -> Self {
-        let step = in_rate as f64 / TARGET_RATE as f64;
+        let step = in_rate as f64 / SAMPLE_RATE as f64;
         // Downsampling: cut just below the output Nyquist rate.
         let cutoff = if step > 1.0 { 0.95 / step } else { 1.0 };
         let half_width = ZERO_CROSSINGS / cutoff;

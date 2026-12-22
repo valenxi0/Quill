@@ -75,7 +75,7 @@ const SAME: f32 = 0.01;
 
 /// The volume changes to make. Sessions already in `held` keep the original
 /// recorded when they were first changed.
-pub fn plan(mode: OtherAudio, lower_to_percent: u8, own_pid: u32, sessions: &[SessionReading], held: &[VolumeChange]) -> Vec<VolumeChange> {
+pub fn plan(mode: OtherAudio, lower_to_percent: u8, own_pid: u32, sessions: &[SessionReading], held: &[VolumeChange], now_secs: u64) -> Vec<VolumeChange> {
     let fraction = f32::from(lower_to_percent.min(100)) / 100.0;
     sessions
         .iter()
@@ -102,7 +102,7 @@ pub fn plan(mode: OtherAudio, lower_to_percent: u8, own_pid: u32, sessions: &[Se
                 from_muted: s.muted,
                 to_volume,
                 to_muted,
-                changed_at: 0,
+                changed_at: now_secs,
             })
         })
         .collect()
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn lower_scales_each_app_from_its_own_volume() {
         let sessions = [s("spotify", 10, 0.8, false), s("chrome", 11, 0.5, false)];
-        let changes = plan(OtherAudio::Lower, 20, 99, &sessions, &[]);
+        let changes = plan(OtherAudio::Lower, 20, 99, &sessions, &[], 1);
         assert_eq!(changes.len(), 2);
         assert!((changes[0].to_volume - 0.16).abs() < 1e-6);
         assert_eq!(changes[0].from_volume, 0.8);
@@ -199,36 +199,36 @@ mod tests {
         let mut idle = s("idle", 12, 1.0, false);
         idle.active = false;
         let sessions = [s("quill", 99, 1.0, false), s("system", 0, 1.0, false), idle, s("muted", 13, 1.0, true), s("silent", 14, 0.0, false)];
-        assert!(plan(OtherAudio::Lower, 20, 99, &sessions, &[]).is_empty());
-        let muted = plan(OtherAudio::Mute, 20, 99, &sessions, &[]);
+        assert!(plan(OtherAudio::Lower, 20, 99, &sessions, &[], 1).is_empty());
+        let muted = plan(OtherAudio::Mute, 20, 99, &sessions, &[], 1);
         assert_eq!(muted.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["silent"]);
     }
 
     #[test]
     fn nothing_pause_and_full_volume_change_nothing() {
         let sessions = [s("a", 10, 0.8, false)];
-        assert!(plan(OtherAudio::Nothing, 20, 99, &sessions, &[]).is_empty());
-        assert!(plan(OtherAudio::Pause, 20, 99, &sessions, &[]).is_empty());
-        assert!(plan(OtherAudio::Lower, 100, 99, &sessions, &[]).is_empty());
+        assert!(plan(OtherAudio::Nothing, 20, 99, &sessions, &[], 1).is_empty());
+        assert!(plan(OtherAudio::Pause, 20, 99, &sessions, &[], 1).is_empty());
+        assert!(plan(OtherAudio::Lower, 100, 99, &sessions, &[], 1).is_empty());
     }
 
     #[test]
     fn mute_keeps_volume() {
-        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.6, false)], &[]);
+        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.6, false)], &[], 1);
         assert_eq!((changes[0].to_volume, changes[0].to_muted), (0.6, true));
     }
 
     #[test]
     fn a_held_session_keeps_its_first_original() {
-        let first = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[]);
+        let first = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1);
         let lowered = [s("a", 10, first[0].to_volume, false), s("b", 11, 0.5, false)];
-        let again = plan(OtherAudio::Lower, 20, 99, &lowered, &first);
+        let again = plan(OtherAudio::Lower, 20, 99, &lowered, &first, 1);
         assert_eq!(again.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["b"]);
     }
 
     #[test]
     fn restore_puts_back_only_untouched_sessions() {
-        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false), s("b", 11, 0.5, false)], &[]);
+        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false), s("b", 11, 0.5, false)], &[], 1);
         let now = [s("a", 10, 0.2, false), s("b", 11, 0.9, false)];
         let r = restore(&changes, &now);
         assert_eq!(sets(&r), [("a", Some(1.0), None)]);
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn restore_unmutes_only_if_still_muted() {
-        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.7, false), s("b", 11, 0.7, false)], &[]);
+        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.7, false), s("b", 11, 0.7, false)], &[], 1);
         let now = [s("a", 10, 0.3, true), s("b", 11, 0.7, false)];
         let r = restore(&changes, &now);
         assert_eq!(sets(&r), [("a", None, Some(false))]);
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn a_closed_app_is_kept_until_it_comes_back() {
-        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[]);
+        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1);
         let closed = restore(&changes, &[]);
         assert!(closed.restores.is_empty());
         assert_eq!(closed.unresolved, changes);
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_closed_muted_app_is_unmuted_when_it_comes_back() {
-        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.7, false)], &[]);
+        let changes = plan(OtherAudio::Mute, 20, 99, &[s("a", 10, 0.7, false)], &[], 1);
         let mut relaunched = s("a2", 77, 0.7, true);
         relaunched.app = "app-a".into();
         let r = restore(&changes, &[relaunched]);
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_change_without_an_app_id_is_dropped_once_its_session_is_gone() {
-        let mut changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[]);
+        let mut changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1);
         changes[0].app.clear();
         let mut alive = s("a", 10, 0.2, false);
         alive.app.clear();
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn changes_expire_after_thirty_days() {
-        let mut c = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[])[0].clone();
+        let mut c = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1)[0].clone();
         let now = 1_800_000_000;
         c.changed_at = now - KEEP_FOR_SECS;
         assert_eq!(expire(vec![c.clone()], now).len(), 1, "exactly 30 days is kept");
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_half_applied_change_records_only_what_applied() {
-        let c = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[])[0].clone();
+        let c = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1)[0].clone();
         assert_eq!(applied(&c, true, false), Some(c.clone()), "mute was not part of it");
         assert_eq!(applied(&c, false, true), None, "nothing it needed applied");
         let mut both = c.clone();
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn changes_round_trip_through_json() {
-        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[]);
+        let changes = plan(OtherAudio::Lower, 20, 99, &[s("a", 10, 1.0, false)], &[], 1);
         let json = serde_json::to_string(&changes).unwrap();
         assert_eq!(serde_json::from_str::<Vec<VolumeChange>>(&json).unwrap(), changes);
         let old: Vec<VolumeChange> =

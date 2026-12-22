@@ -5,7 +5,7 @@ use std::{collections::HashSet, sync::LazyLock};
 use regex::Regex;
 
 use super::fillers::is_hesitation;
-use super::numbers::{format_numbers, Itn};
+use super::numbers::{format_numbers, number_word, scale, Itn};
 
 static THOUSANDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9]),([0-9]{3})\b").unwrap());
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").unwrap());
@@ -78,64 +78,14 @@ fn correction(words: &[String]) -> (usize, bool) {
 
 const DANGLING: &[&str] = &["a", "an", "the", "and", "or", "but", "because", "than", "if", "my", "your", "our", "their"];
 
-const NUMBER_WORDS: &[(&str, &str)] = &[
-    ("zero", "0"),
-    ("oh", "0"),
-    ("one", "1"),
-    ("two", "2"),
-    ("three", "3"),
-    ("four", "4"),
-    ("five", "5"),
-    ("six", "6"),
-    ("seven", "7"),
-    ("eight", "8"),
-    ("nine", "9"),
-    ("ten", "10"),
-    ("eleven", "11"),
-    ("twelve", "12"),
-    ("thirteen", "13"),
-    ("fourteen", "14"),
-    ("fifteen", "15"),
-    ("sixteen", "16"),
-    ("seventeen", "17"),
-    ("eighteen", "18"),
-    ("nineteen", "19"),
-    ("first", "1"),
-    ("second", "2"),
-    ("third", "3"),
-    ("fourth", "4"),
-    ("fifth", "5"),
-    ("sixth", "6"),
-    ("seventh", "7"),
-    ("eighth", "8"),
-    ("ninth", "9"),
-    ("tenth", "10"),
-    ("eleventh", "11"),
-    ("twelfth", "12"),
-    ("thirteenth", "13"),
-    ("fourteenth", "14"),
-    ("fifteenth", "15"),
-    ("sixteenth", "16"),
-    ("seventeenth", "17"),
-    ("eighteenth", "18"),
-    ("nineteenth", "19"),
-    ("twentieth", "20"),
-    ("thirtieth", "30"),
-    ("twenty", "20"),
-    ("thirty", "30"),
-    ("forty", "40"),
-    ("fifty", "50"),
-    ("sixty", "60"),
-    ("seventy", "70"),
-    ("eighty", "80"),
-    ("ninety", "90"),
-    ("hundred", "100"),
-    ("thousand", "1000"),
-    ("million", "1000000"),
-    ("billion", "1000000000"),
-    ("half", "5"),
-    ("quarter", "25"),
-];
+/// The figure a number word is written with: "half" is the 5 of 2.5.
+fn figure(word: &str) -> Option<u64> {
+    match word {
+        "half" => Some(5),
+        "quarter" => Some(25),
+        _ => number_word(word),
+    }
+}
 
 /// Negations in `text`. Bare "no" is a self-correction marker and never counts.
 pub fn negation_count(text: &str) -> usize {
@@ -179,7 +129,7 @@ fn unstuttered(words: &[String]) -> Vec<&String> {
 }
 
 fn is_number_word(w: &str) -> bool {
-    NUMBER_WORDS.iter().any(|(word, _)| *word == w)
+    figure(w).is_some()
 }
 
 pub fn figures(text: &str) -> Vec<String> {
@@ -201,14 +151,9 @@ pub fn unspoken_figure(raw: &str, cleaned: &str, itn: Option<&dyn Itn>) -> Optio
     if let Some(itn) = itn {
         sources.push(figures(&format_numbers(raw, true, itn)));
     }
-    sources.push(
-        words
-            .iter()
-            .filter_map(|w| NUMBER_WORDS.iter().find(|(word, _)| word == w).map(|(_, n)| n.to_string()))
-            .collect(),
-    );
+    sources.push(words.iter().filter_map(|w| figure(w)).map(|n| n.to_string()).collect());
     let mut known: HashSet<String> = sources.iter().flatten().cloned().collect();
-    if words.iter().any(|w| ["hundred", "thousand", "million", "billion"].contains(&w.as_str())) {
+    if words.iter().any(|w| scale(w).is_some()) {
         known.insert("1".into());
     }
     let concatenated: Vec<String> = sources.iter().map(|s| s.concat()).collect();
@@ -431,6 +376,21 @@ pub enum GuardReason {
     DroppedWords(String),
     /// A question that came back as a statement with an answer in it.
     QuestionAnswered,
+}
+
+impl GuardReason {
+    /// What History says went wrong.
+    pub fn note(&self) -> &'static str {
+        match self {
+            Self::EmptyOutput => "cleanup returned nothing",
+            Self::NegationDropped => "cleanup dropped a \"not\"",
+            Self::UnspokenFigure(_) => "cleanup added a number you didn't say",
+            Self::DroppedSentence(_) => "cleanup dropped a sentence",
+            Self::AddedText => "cleanup added words you didn't say",
+            Self::DroppedWords(_) => "cleanup dropped words you said",
+            Self::QuestionAnswered => "cleanup answered instead of tidying",
+        }
+    }
 }
 
 pub fn reason(raw: &str, cleaned: &str, itn: Option<&dyn Itn>) -> Option<GuardReason> {

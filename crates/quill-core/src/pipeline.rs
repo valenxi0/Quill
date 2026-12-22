@@ -60,12 +60,17 @@ pub struct Recipe {
     pub layout_cues: bool,
     pub context: AppContext,
     pub writes_numbers: bool,
-    /// Whether the engine has a cleanup stage at all.
-    pub has_cleanup: bool,
     pub vocabulary: Vec<VocabEntry>,
     /// Whether the dictionary knows an English word. With it, vocabulary
     /// also matches by sound; without it, only as written.
     pub knows_word: Option<fn(&str) -> bool>,
+}
+
+impl Recipe {
+    /// Whether `raw` goes through a cleaner, when the engine has one.
+    pub fn cleans(&self, raw: &str, reported_language: Option<&str>) -> bool {
+        self.directive.is_some() && is_english(raw, reported_language)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -121,8 +126,7 @@ pub fn process_segment_until(
 ) -> SegmentResult {
     let english = is_english(raw, reported_language);
     let terminal = recipe.context == AppContext::Terminal;
-    let cleaner_applies =
-        recipe.has_cleanup && recipe.directive.is_some() && english && cleaner.is_some();
+    let cleaner_applies = cleaner.is_some() && recipe.cleans(raw, reported_language);
     let mut out = SegmentResult { raw: raw.to_string(), english, ..Default::default() };
     let mut pieces = Vec::new();
     let mut capitalize_next = false;
@@ -246,13 +250,7 @@ pub fn cleanup_note(results: &[SegmentResult]) -> Option<String> {
         let text = match k {
             KeptReason::Cleaner(CleanError::TimedOut) => "cleanup took too long",
             KeptReason::Cleaner(CleanError::Failed(_)) => "cleanup failed",
-            KeptReason::Guard(GuardReason::EmptyOutput) => "cleanup returned nothing",
-            KeptReason::Guard(GuardReason::NegationDropped) => "cleanup dropped a \"not\"",
-            KeptReason::Guard(GuardReason::UnspokenFigure(_)) => "cleanup added a number you didn't say",
-            KeptReason::Guard(GuardReason::DroppedSentence(_)) => "cleanup dropped a sentence",
-            KeptReason::Guard(GuardReason::AddedText) => "cleanup added words you didn't say",
-            KeptReason::Guard(GuardReason::DroppedWords(_)) => "cleanup dropped words you said",
-            KeptReason::Guard(GuardReason::QuestionAnswered) => "cleanup answered instead of tidying",
+            KeptReason::Guard(reason) => reason.note(),
         };
         if !why.contains(&text) {
             why.push(text);
@@ -352,7 +350,7 @@ mod tests {
     }
 
     fn recipe(level: CleanupLevel, context: AppContext) -> Recipe {
-        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, has_cleanup: true, vocabulary: vec![], knows_word: None }
+        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, vocabulary: vec![], knows_word: None }
     }
 
     #[test]

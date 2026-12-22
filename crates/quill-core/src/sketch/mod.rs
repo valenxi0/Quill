@@ -10,7 +10,8 @@ pub mod render;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::segments::{find_pause, SAMPLE_RATE};
+use crate::segments::find_pause;
+use crate::speech::SAMPLE_RATE;
 use crate::text::finish::{continues_sentence, lowercasing_first_word};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -25,7 +26,6 @@ pub struct Stroke {
     pub points: Vec<Point>,
     /// When the stroke began: its time, and where it falls in the transcript.
     pub start_sample: usize,
-    pub number: usize,
 }
 
 /// Where a moment happened: the app in front, its window title, and for a
@@ -190,6 +190,8 @@ pub fn share_changed(a: &[f32], b: &[f32], threshold: f32) -> f32 {
 
 /// A screen counts as changed when this share of the grid moved.
 const CHANGE_SHARE: f32 = 0.04;
+/// How far one cell's brightness moves before it counts as changed.
+const CHANGED_BY: f32 = 0.06;
 /// And as settled after this long without movement.
 const SETTLE_SECONDS: f64 = 0.5;
 
@@ -214,7 +216,7 @@ impl ChangeWatcher {
             self.last_movement = now;
             return;
         };
-        if self.change_start.is_none() && share_changed(reference, &grid, 0.06) >= CHANGE_SHARE {
+        if self.change_start.is_none() && share_changed(reference, &grid, CHANGED_BY) >= CHANGE_SHARE {
             self.change_start = Some(now);
         }
         if self.previous.as_ref().is_some_and(|p| share_changed(p, &grid, 0.03) > 0.002) {
@@ -231,7 +233,7 @@ impl ChangeWatcher {
         }
         self.change_start = None;
         let grid = self.previous.clone()?;
-        if share_changed(self.reference.as_deref()?, &grid, 0.06) < CHANGE_SHARE {
+        if share_changed(self.reference.as_deref()?, &grid, CHANGED_BY) < CHANGE_SHARE {
             return None;
         }
         self.reference = Some(grid);
@@ -457,8 +459,8 @@ mod tests {
         Moment { kind, sample, image: image(shade), strokes: vec![], click: None, place: Place::default() }
     }
 
-    fn stroke(start_sample: usize, number: usize) -> Stroke {
-        Stroke { points: vec![Point { x: 1.0, y: 1.0 }, Point { x: 20.0, y: 1.0 }], start_sample, number }
+    fn stroke(start_sample: usize) -> Stroke {
+        Stroke { points: vec![Point { x: 1.0, y: 1.0 }, Point { x: 20.0, y: 1.0 }], start_sample }
     }
 
     #[test]
@@ -473,9 +475,9 @@ mod tests {
     #[test]
     fn pick_drops_repeats_but_keeps_marks() {
         let mut marks_a = moment(MomentKind::Marks, 200, 10);
-        marks_a.strokes = vec![stroke(200, 1)];
+        marks_a.strokes = vec![stroke(200)];
         let mut marks_b = moment(MomentKind::Marks, 300, 10);
-        marks_b.strokes = vec![stroke(300, 2)];
+        marks_b.strokes = vec![stroke(300)];
         let picked = pick(
             vec![moment(MomentKind::Start, 0, 10), moment(MomentKind::Click, 100, 10), marks_a, marks_b, moment(MomentKind::Change, 400, 200)],
             10.0,
@@ -499,7 +501,7 @@ mod tests {
     #[test]
     fn anchors_one_per_frame_or_per_mark() {
         let mut two = moment(MomentKind::Marks, 50, 0);
-        two.strokes = vec![stroke(50, 1), stroke(80, 2)];
+        two.strokes = vec![stroke(50), stroke(80)];
         let a = anchors(&[moment(MomentKind::Start, 0, 0), two]);
         assert_eq!(
             a,

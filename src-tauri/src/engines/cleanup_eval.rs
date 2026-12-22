@@ -88,7 +88,6 @@ fn real_model_cleanup_eval() {
             layout_cues: true,
             context: if f.context == "email" { AppContext::Email } else { AppContext::General },
             writes_numbers: true,
-            has_cleanup: true,
             vocabulary: vec![],
             knows_word: None,
         };

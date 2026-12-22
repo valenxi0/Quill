@@ -269,13 +269,9 @@ impl Worker {
 
     fn lower(&mut self, sessions: &Sessions) {
         let Some(a) = self.active.as_ref() else { return };
-        let mut new = plan(a.mode, a.percent, std::process::id(), &readings(sessions), &a.changes);
+        let new = plan(a.mode, a.percent, std::process::id(), &readings(sessions), &a.changes, now_secs());
         if new.is_empty() {
             return;
-        }
-        let at = now_secs();
-        for c in &mut new {
-            c.changed_at = at;
         }
         let mut planned = self.pending();
         planned.extend(new.iter().cloned());

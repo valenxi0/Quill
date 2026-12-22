@@ -17,7 +17,6 @@ fn recipe() -> Recipe {
         layout_cues: true,
         context: AppContext::General,
         writes_numbers: false,
-        has_cleanup: true,
         vocabulary: vec![],
         knows_word: None,
     }

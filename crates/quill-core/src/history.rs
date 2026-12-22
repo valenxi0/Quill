@@ -112,14 +112,6 @@ impl History {
         self.entries.iter().filter(|e| now - e.created_at >= keep.duration()).count()
     }
 
-    /// Newest first.
-    pub fn latest(&self, n: usize) -> Vec<HistoryEntry> {
-        let mut v = self.entries.clone();
-        v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        v.truncate(n);
-        v
-    }
-
     pub fn clear(&mut self) {
         self.entries.clear();
     }
@@ -156,7 +148,7 @@ mod tests {
         h.add(entry("new", now));
         assert_eq!(h.next_expiry(Retention::Day), Some(now - Duration::hours(1)));
         assert!(h.purge(now, Retention::Day));
-        assert_eq!(h.latest(20).iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["new", "recent"]);
+        assert_eq!(h.search("", 20).iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["new", "recent"]);
         assert!(!h.purge(now, Retention::Day));
         assert_eq!(h.next_expiry(Retention::Day), Some(now + Duration::hours(23)));
         assert!(h.purge(now + Duration::hours(24), Retention::Day));

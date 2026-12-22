@@ -60,7 +60,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         layout_cues: true,
         context: AppContext::General,
         writes_numbers: true,
-        has_cleanup: true,
         vocabulary: vocabulary.clone(),
         knows_word,
     };

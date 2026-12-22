@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use quill_core::segments::SAMPLE_RATE;
+use quill_core::speech::SAMPLE_RATE;
 use quill_core::settings::DrawKey;
 use quill_core::sketch::{
     clock, steady, stroke_length, ChangeWatcher, Image, Moment, MomentKind, Place, Point, Stroke, MAXIMUM_FRAMES,
@@ -351,10 +351,9 @@ impl Session {
                 inner.frames.push(Frame { image: None, strokes: Vec::new(), place: Place::default(), shots: 0 });
                 inner.screen_changed = false;
             }
-            let number = inner.frames.iter().map(|f| f.strokes.len()).sum::<usize>() + 1;
             let index = inner.frames.len() - 1;
             let frame = &mut inner.frames[index];
-            frame.strokes.push(Stroke { points: points.clone(), start_sample: start, number });
+            frame.strokes.push(Stroke { points: points.clone(), start_sample: start });
             frame.shots += 1;
             (index, frame.strokes.len() == 1, frame.shots)
         };

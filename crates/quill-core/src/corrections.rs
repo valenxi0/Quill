@@ -143,10 +143,6 @@ pub const SUGGEST_AFTER: u32 = 2;
 
 impl Corrections {
     /// Record fixes; returns pairs that just became suggestions.
-    pub fn record(&mut self, fixes: &[(String, String)]) -> Vec<CorrectionPair> {
-        self.record_for_app(fixes, None)
-    }
-
     pub fn record_for_app(&mut self, fixes: &[(String, String)], app_exe: Option<&str>) -> Vec<CorrectionPair> {
         let app_exe = app_exe.map(str::to_lowercase);
         let mut promoted = Vec::new();
@@ -173,10 +169,6 @@ impl Corrections {
             .filter(|p| !covered(p, vocabulary))
             .cloned()
             .collect()
-    }
-
-    pub fn dismiss(&mut self, from: &str, to: &str) {
-        self.dismiss_for_app(from, to, None);
     }
 
     pub fn dismiss_for_app(&mut self, from: &str, to: &str, app_exe: Option<&str>) {
@@ -263,15 +255,15 @@ mod tests {
     #[test]
     fn store_suggests_after_two_and_hides_covered() {
         let mut c = Corrections::default();
-        assert!(c.record(&pairs(&[("Tori", "Tauri")])).is_empty());
+        assert!(c.record_for_app(&pairs(&[("Tori", "Tauri")]), None).is_empty());
         assert!(c.suggestions(&[]).is_empty());
-        let promoted = c.record(&pairs(&[("Tori", "Tauri")]));
+        let promoted = c.record_for_app(&pairs(&[("Tori", "Tauri")]), None);
         assert_eq!(promoted.len(), 1);
         assert_eq!(c.suggestions(&[]).len(), 1);
         assert_eq!(c.seen, 2);
         let entry = VocabEntry::new(EntryKind::Vocabulary, "tori", "Tauri");
         assert!(c.suggestions(&[entry]).is_empty());
-        c.dismiss("Tori", "Tauri");
+        c.dismiss_for_app("Tori", "Tauri", None);
         assert!(c.suggestions(&[]).is_empty());
         c.forget_all();
         assert_eq!(c, Corrections::default());

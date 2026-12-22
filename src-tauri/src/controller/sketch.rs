@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 use quill_core::context::AppContext;
 use quill_core::errors::DictationError;
 use quill_core::pipeline::SegmentResult;
-use quill_core::segments::{split, SAMPLE_RATE};
+use quill_core::segments::split;
 use quill_core::state::Phase;
-use quill_core::text::finish::{has_speech, join};
-use quill_core::speech::SpeechMap;
+use quill_core::text::finish::join;
+use quill_core::speech::{has_speech, SpeechMap, SAMPLE_RATE};
 use quill_core::text::spoken::paste_chunks;
 
 use crate::platform::{paste, uia};
@@ -83,7 +83,7 @@ impl Controller {
         for range in qs::pieces(samples.len(), &cuts) {
             let piece = &samples[range.clone()];
             let voiced = speech.is_none_or(|m| m.has_speech(&range));
-            if piece.len() < SAMPLE_RATE / 4 || !voiced || !has_speech(piece, SAMPLE_RATE as u32) {
+            if !voiced || !has_speech(piece) {
                 texts.push(String::new());
                 continue;
             }

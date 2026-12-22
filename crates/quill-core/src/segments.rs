@@ -3,10 +3,8 @@
 
 use std::ops::Range;
 
-use crate::speech::SpeechMap;
-use crate::text::finish::{peak, rms, MIN_SPEECH_PEAK};
+use crate::speech::{has_speech, rms, SpeechMap, SAMPLE_RATE};
 
-pub const SAMPLE_RATE: usize = 16_000;
 /// Uncommitted audio needed before looking for a cut.
 pub const EARLY_MIN_SECONDS: f32 = 8.0;
 /// How far back from the end to look for a pause.
@@ -88,7 +86,7 @@ impl EarlySegmenter {
         let range = samples.len() - tail.len()..samples.len();
         let piece = match speech {
             Some(map) => map.crop(&range),
-            None => (tail.len() >= SAMPLE_RATE / 4 && peak(tail) >= MIN_SPEECH_PEAK).then(|| range.clone()),
+            None => has_speech(tail).then(|| range.clone()),
         };
         piece.or_else(|| (self.committed == 0).then_some(range))
     }

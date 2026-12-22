@@ -1,9 +1,32 @@
-//! Where speech is, as found by the voice activity detector. Sample indices
-//! are at 16 kHz mono, from the start of the recording.
+//! Where speech is, and whether there is any. All audio is 16 kHz mono;
+//! sample indices count from the start of the recording.
 
 use std::ops::Range;
 
-use crate::segments::SAMPLE_RATE;
+pub const SAMPLE_RATE: usize = 16_000;
+const MIN_SPEECH_SECONDS: f32 = 0.25;
+const MIN_SPEECH_PEAK: f32 = 0.01;
+
+/// True when a recording is long and loud enough to be worth recognizing.
+pub fn has_speech(samples: &[f32]) -> bool {
+    let secs = samples.len() as f32 / SAMPLE_RATE as f32;
+    secs >= MIN_SPEECH_SECONDS && peak(samples) >= MIN_SPEECH_PEAK
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+}
+
+pub fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+pub fn rms_dbfs(samples: &[f32]) -> f32 {
+    20.0 * rms(samples).max(1e-9).log10()
+}
 
 /// Kept before the first and after the last detected speech, so soft onsets
 /// and trailing consonants reach the recognizer.
@@ -55,6 +78,13 @@ mod tests {
     use super::*;
 
     const S: usize = SAMPLE_RATE;
+
+    #[test]
+    fn speech_gate() {
+        assert!(!has_speech(&vec![0.5; 3_000]), "too short");
+        assert!(!has_speech(&vec![0.005; 16_000]), "too quiet");
+        assert!(has_speech(&vec![0.02; 16_000]));
+    }
 
     #[test]
     fn empty_map_has_no_speech() {

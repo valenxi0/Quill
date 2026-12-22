@@ -1,6 +1,6 @@
 //! Only trained S1-mini control values can be rendered.
 
-use crate::{context::AppContext, settings::CleanupLevel};
+use crate::{context::{effective_level, AppContext}, settings::CleanupLevel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Styling {
@@ -34,7 +34,7 @@ impl Default for Directive {
 
 impl Directive {
     pub fn for_recording(level: CleanupLevel, app: AppContext, formal: bool) -> Option<Self> {
-        if level == CleanupLevel::Verbatim || app == AppContext::Terminal {
+        if effective_level(level, app) == CleanupLevel::Verbatim {
             return None;
         }
         let polished = level != CleanupLevel::Light;

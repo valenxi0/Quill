@@ -34,8 +34,6 @@ pub fn default_itn() -> Option<Box<dyn Itn>> {
     }
 }
 
-pub const ITN_UNAVAILABLE: &str = "The number formatter is not available in this build.";
-
 // ---------------------------------------------------------------------------
 // Word tables
 
@@ -94,7 +92,7 @@ fn tens(w: &str) -> Option<u64> {
     })
 }
 
-fn scale(w: &str) -> Option<u64> {
+pub(super) fn scale(w: &str) -> Option<u64> {
     Some(match w {
         "hundred" => 100,
         "thousand" => 1_000,
@@ -129,6 +127,11 @@ fn ordinal(w: &str) -> Option<u64> {
         "thirtieth" => 30,
         _ => return None,
     })
+}
+
+/// Any single number word, counting or ordinal.
+pub(super) fn number_word(w: &str) -> Option<u64> {
+    spoken_digit(w).or_else(|| teen(w)).or_else(|| tens(w)).or_else(|| scale(w)).or_else(|| ordinal(w))
 }
 
 fn is_number_word(w: &str) -> bool {

@@ -22,7 +22,7 @@ use quill_core::context::AppContext;
 use quill_core::engines::EngineId;
 use quill_core::errors::DictationError;
 use quill_core::pipeline::Recipe;
-use quill_core::segments::{EarlySegmenter, SAMPLE_RATE};
+use quill_core::segments::EarlySegmenter;
 use quill_core::settings::CleanupLevel;
 use quill_core::state::{Activation, Binding, Phase};
 use quill_core::stats::Metrics;
@@ -37,7 +37,7 @@ use crate::platform::target;
 use crate::shell::Shell;
 use crate::stores::Stores;
 use crate::vad::Vad;
-use quill_core::speech::SpeechMap;
+use quill_core::speech::{SpeechMap, SAMPLE_RATE};
 
 /// What the overlay and tray show.
 #[derive(Debug, Clone, Serialize, PartialEq)]

@@ -188,30 +188,6 @@ pub fn is_hallucination(text: &str, rms_dbfs: f32) -> bool {
     rms_dbfs < -40.0 && HALLUCINATIONS.contains(&normalize_phrase(text).as_str())
 }
 
-pub const MIN_SPEECH_SECONDS: f32 = 0.25;
-pub const MIN_SPEECH_PEAK: f32 = 0.01;
-
-/// True when a recording is long and loud enough to be worth recognizing.
-pub fn has_speech(samples: &[f32], sample_rate: u32) -> bool {
-    let secs = samples.len() as f32 / sample_rate as f32;
-    secs >= MIN_SPEECH_SECONDS && peak(samples) >= MIN_SPEECH_PEAK
-}
-
-pub fn peak(samples: &[f32]) -> f32 {
-    samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
-}
-
-pub fn rms(samples: &[f32]) -> f32 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
-}
-
-pub fn rms_dbfs(samples: &[f32]) -> f32 {
-    20.0 * rms(samples).max(1e-9).log10()
-}
-
 /// Remove `[…]` and `(…)` tags and collapse whitespace.
 pub fn tidy_whisper(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -322,14 +298,6 @@ mod tests {
         assert!(is_hallucination(" you ", -41.0));
         assert!(!is_hallucination("Thank you.", -30.0));
         assert!(!is_hallucination("Thank you so much.", -55.0));
-    }
-
-    #[test]
-    fn speech_gate() {
-        let sr = 16_000;
-        assert!(!has_speech(&vec![0.5; 3_000], sr), "too short");
-        assert!(!has_speech(&vec![0.005; 16_000], sr), "too quiet");
-        assert!(has_speech(&vec![0.02; 16_000], sr));
     }
 
     #[test]

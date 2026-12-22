@@ -341,7 +341,7 @@ mod tests {
             kind: MomentKind::Marks,
             sample: 0,
             image: Arc::new(gray(width, height)),
-            strokes: vec![Stroke { points, start_sample: 0, number: 1 }],
+            strokes: vec![Stroke { points, start_sample: 0 }],
             click: Some(Point { x: 1500.0, y: 900.0 }),
             place: Place::default(),
         }

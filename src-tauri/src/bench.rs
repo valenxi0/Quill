@@ -12,7 +12,7 @@ use quill_core::pipeline::{cleanup_budget, finish, process_segment, Cleaner, Rec
 use quill_core::resample::{downmix, Resampler};
 use quill_core::segments::pad;
 use quill_core::text::directive::Directive;
-use quill_core::text::finish::rms_dbfs;
+use quill_core::speech::rms_dbfs;
 use serde::Serialize;
 
 use crate::engines::{EngineCleaner, EngineHost, TranscribeRequest, Transcript};
@@ -239,7 +239,6 @@ pub fn run(only: Option<Vec<String>>) -> Result<(), String> {
             layout_cues: true,
             context: AppContext::General,
             writes_numbers: true,
-            has_cleanup: info.has_cleanup,
             vocabulary: vec![],
             knows_word: None,
         };

@@ -22,16 +22,12 @@ pub enum DictationError {
     ModelLoadFailed { message: String },
     #[error("Recognition failed")]
     RecognitionFailed { message: String },
-    #[error("Cleanup failed")]
-    CleanupFailed { message: String },
     #[error("Could not copy to the clipboard")]
     ClipboardFailed,
     #[error("Dictation cancelled")]
     Cancelled,
     #[error("Nothing to transcribe")]
     NoSpeech,
-    #[error("Already transcribing")]
-    Busy,
     #[error("Screenshots failed")]
     ScreenCaptureFailed,
 }
@@ -50,15 +46,12 @@ impl DictationError {
                 let what = if *downloads == 1 { "a download".to_string() } else { format!("{downloads} downloads") };
                 format!("{engine} needs {what} before it can run. Open Settings → Quill to download it.")
             }
-            Self::ModelLoadFailed { message }
-            | Self::RecognitionFailed { message }
-            | Self::CleanupFailed { message } => message.clone(),
+            Self::ModelLoadFailed { message } | Self::RecognitionFailed { message } => message.clone(),
             Self::ClipboardFailed => "The transcript is kept in Quill; copy it from the tray menu.".into(),
             Self::Cancelled => "Nothing was transcribed or copied.".into(),
             Self::NoSpeech => {
                 "The recording was empty or too short. Hold the shortcut while you speak.".into()
             }
-            Self::Busy => "Wait for the current dictation to finish.".into(),
             Self::ScreenCaptureFailed => "Quill couldn't capture the screen for this Sketch. The text was copied.".into(),
         }
     }

@@ -37,10 +37,6 @@ impl Asset {
     pub fn url(&self, file: &ModelFile) -> String {
         format!("https://huggingface.co/{}/resolve/{}/{}", self.repo, self.revision, file.path)
     }
-
-    pub fn file(&self, path: &str) -> Option<&ModelFile> {
-        self.files.iter().find(|f| f.path == path)
-    }
 }
 
 const fn f(path: &'static str, size: u64, sha256: &'static str) -> ModelFile {

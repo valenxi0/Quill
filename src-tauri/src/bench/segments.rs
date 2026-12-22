@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use quill_core::engines::EngineId;
-use quill_core::segments::{EarlySegmenter, EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS, SAMPLE_RATE};
+use quill_core::segments::{EarlySegmenter, EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS};
+use quill_core::speech::SAMPLE_RATE;
 use quill_core::text::finish::join_seams;
 
 use super::{load_pairs, percentile, transcribe, word_errors};
