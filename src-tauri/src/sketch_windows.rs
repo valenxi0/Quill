@@ -24,10 +24,6 @@ fn hwnd(app: &AppHandle, label: &str) -> Option<HWND> {
     Some(HWND(w.hwnd().ok()?.0))
 }
 
-pub fn own_hwnds(app: &AppHandle) -> Vec<isize> {
-    [INK, BAR].iter().filter_map(|l| hwnd(app, l)).map(|h| h.0 as isize).collect()
-}
-
 fn no_activate(h: HWND) {
     unsafe {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);

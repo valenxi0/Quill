@@ -405,11 +405,6 @@ pub fn pill_style(q: Q) -> PillStyle {
 }
 
 #[tauri::command]
-pub fn last_metrics(q: Q) -> Option<quill_core::stats::Metrics> {
-    q.controller.last_metrics.lock().clone()
-}
-
-#[tauri::command]
 pub fn pending_suggestion(q: Q) -> Option<CorrectionPair> {
     let vocab = q.stores.settings.read(|s| s.voice_dictation.vocabulary.clone());
     q.stores.corrections.read(|c| c.suggestions(&vocab)).into_iter().next()

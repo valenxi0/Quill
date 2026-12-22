@@ -514,19 +514,6 @@ impl Shell for TauriShell {
         });
     }
 
-    fn own_windows(&self) -> Vec<isize> {
-        let mut v = crate::sketch_windows::own_hwnds(&self.app);
-        if let Some(h) = overlay::own_hwnd(&self.app) {
-            v.push(h);
-        }
-        if let Some(w) = self.app.get_webview_window(SETTINGS_LABEL) {
-            if let Ok(h) = w.hwnd() {
-                v.push(h.0 as isize);
-            }
-        }
-        v
-    }
-
     fn sketch_show(&self, monitor: &crate::platform::screen::Monitor, view: &crate::sketch::SketchView) {
         crate::sketch_windows::show(&self.app, monitor, view);
     }

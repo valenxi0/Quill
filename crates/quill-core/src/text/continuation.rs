@@ -42,6 +42,11 @@ impl<T> LastPaste<T> {
     pub fn delivered(text: String, target: T) -> Self {
         Self { text, target, at: Instant::now(), input: None, pasted: false, entered: false }
     }
+
+    /// It was pasted just now, with Enter after it if `entered`.
+    pub fn sent(&mut self, input: Option<u32>, entered: bool) {
+        (self.at, self.input, self.pasted, self.entered) = (Instant::now(), input, true, entered);
+    }
 }
 
 /// The text before the caret, taken from the last paste, when a recording

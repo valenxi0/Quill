@@ -138,7 +138,6 @@ pub struct Controller {
     starting: std::sync::atomic::AtomicBool,
     shortcut: Mutex<Shortcut>,
     last_paste: Mutex<Option<LastPaste<target::Target>>>,
-    pub last_metrics: Mutex<Option<Metrics>>,
     pub warm_error: Mutex<Option<String>>,
 }
 
@@ -169,7 +168,6 @@ impl Controller {
             starting: std::sync::atomic::AtomicBool::new(false),
             shortcut: Mutex::new(Shortcut::default()),
             last_paste: Mutex::new(None),
-            last_metrics: Mutex::new(None),
             warm_error: Mutex::new(None),
         })
     }
@@ -239,19 +237,25 @@ impl Controller {
             true
         });
         if shown {
-            let me = self.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(hold);
-                me.transition(|v| {
-                    if me.outcome_seq.load(SeqCst) != seq || v.phase.is_busy() {
-                        return false;
-                    }
-                    *v = DictationView::default();
-                    true
-                });
-            });
+            self.idle_after(hold, seq);
         }
         shown
+    }
+
+    /// Return to idle after `hold`, unless a newer outcome than `seq` or a
+    /// new dictation came first.
+    fn idle_after(self: &Arc<Self>, hold: Duration, seq: u64) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(hold);
+            me.transition(|v| {
+                if me.outcome_seq.load(SeqCst) != seq || v.phase.is_busy() {
+                    return false;
+                }
+                *v = DictationView::default();
+                true
+            });
+        });
     }
 
     fn error_view(&self, error: &DictationError) -> DictationView {

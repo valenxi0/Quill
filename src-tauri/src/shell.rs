@@ -15,8 +15,6 @@ pub trait Shell: Send + Sync {
     fn state_changed(&self);
     fn history_changed(&self);
     fn suggest(&self, pair: &CorrectionPair);
-    /// Quill's own windows, which are never paste targets.
-    fn own_windows(&self) -> Vec<isize>;
 
     /// Sketch: show the ink layer and the bar on `monitor`.
     fn sketch_show(&self, monitor: &Monitor, view: &SketchView);

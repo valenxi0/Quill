@@ -19,7 +19,51 @@ impl SameWindow for target::Target {
     }
 }
 
+/// A transcript on the clipboard, and what it replaced.
+struct OnClipboard {
+    saved: Option<paste::SavedClipboard>,
+    sequence: u32,
+}
+
+impl OnClipboard {
+    /// After a paste, give the user's copy back once the app has read the
+    /// transcript. Without one the transcript stays, unless the dictation
+    /// was cancelled.
+    fn finish(self, target: &target::Target, pasted: bool, cancelled: bool) {
+        if !pasted {
+            input_activity::stop();
+        }
+        let Some(saved) = self.saved else { return };
+        if pasted {
+            saved.restore_after(paste::restore_delay(target), self.sequence);
+        } else if cancelled {
+            saved.restore_now(self.sequence);
+        }
+    }
+}
+
 impl Controller {
+    /// Put `text` on the clipboard, keeping the user's own copy if Settings
+    /// asks for it back.
+    fn write_clipboard(&self, text: &str) -> Option<OnClipboard> {
+        let (restore, fits) = self.stores.settings.read(|s| (s.voice_dictation.restore_clipboard, s.voice_dictation.fits_to_cursor));
+        let saved = if restore { paste::SavedClipboard::take() } else { None };
+        match paste::try_write_clipboard_text(text) {
+            Ok(sequence) => {
+                if fits {
+                    input_activity::watch();
+                }
+                Some(OnClipboard { saved, sequence })
+            }
+            Err(failed) => {
+                if let Some(saved) = saved {
+                    saved.restore_after_failed_write(failed);
+                }
+                None
+            }
+        }
+    }
+
     pub(super) fn deliver(self: &Arc<Self>, cfg: &SessionConfig, result: SegmentResult, mut metrics: Metrics, stopped: Instant, rms: f32) {
         if !self.is_current(cfg.generation) {
             return;
@@ -37,12 +81,11 @@ impl Controller {
         if !self.is_current(cfg.generation) {
             return;
         }
-        let own = self.shell.own_windows();
         let still_current = || self.is_current(cfg.generation);
 
         // Only "press enter" was said: press it and deliver no text.
         if delivery.text.is_empty() {
-            let pressed = paste::focus(&cfg.target, &own) && still_current() && paste::press_enter();
+            let pressed = paste::focus(&cfg.target) && still_current() && paste::press_enter();
             if pressed {
                 if let Some(last) = self.last_paste.lock().as_mut() {
                     last.pasted = false;
@@ -63,40 +106,29 @@ impl Controller {
         // The clipboard is authoritative: write it first.
         let text = delivery.text.trim().to_string();
         *self.last_paste.lock() = Some(LastPaste::delivered(text.clone(), cfg.target.clone()));
-        let (restore, fits) = self.stores.settings.read(|s| (s.voice_dictation.restore_clipboard, s.voice_dictation.fits_to_cursor));
-        let saved = if restore { paste::SavedClipboard::take() } else { None };
-        let mut written = match paste::try_write_clipboard_text(&delivery.text) {
-            Ok(sequence) => sequence,
-            Err(failed) => {
-                if let Some(saved) = saved {
-                    saved.restore_after_failed_write(failed);
-                }
-                self.fail_session(cfg.generation, DictationError::ClipboardFailed);
-                return;
-            }
+        let Some(mut clipboard) = self.write_clipboard(&delivery.text) else {
+            return self.fail_session(cfg.generation, DictationError::ClipboardFailed);
         };
         metrics.stop_to_clipboard_ms = stopped.elapsed().as_millis() as u64;
-        if fits {
-            input_activity::watch();
-        }
         let chunks = if cfg.recipe.context == AppContext::Terminal && cfg.splits_terminal_pastes {
             paste_chunks(&delivery.text)
         } else {
             vec![delivery.text.clone()]
         };
         // Checked again right before each keystroke: Esc can land while the
+        // paste waits for the app or the shortcut's keys.
         let input_at_paste = Cell::new(None);
         let before_keys = || {
             input_at_paste.set(input_activity::count());
             still_current()
         };
         let pasted = if chunks.len() > 1 {
-            let sent = paste_in_pieces(&cfg.target, &own, &chunks, before_keys);
+            let sent = paste_in_pieces(&cfg.target, &chunks, before_keys);
             // Leave the whole text on the clipboard, not the last piece.
-            written = paste::write_clipboard_text(&delivery.text).unwrap_or(written);
+            clipboard.sequence = paste::write_clipboard_text(&delivery.text).unwrap_or(clipboard.sequence);
             sent
         } else {
-            paste::paste(&cfg.target, &own, before_keys)
+            paste::paste(&cfg.target, before_keys)
         };
         let entered = pasted && delivery.press_enter && still_current() && {
             std::thread::sleep(Duration::from_millis(120));
@@ -105,21 +137,10 @@ impl Controller {
         let release_to_paste = stopped.elapsed();
         if pasted {
             if let Some(last) = self.last_paste.lock().as_mut() {
-                *last = LastPaste { at: Instant::now(), input: input_at_paste.get(), pasted: true, entered, ..last.clone() };
+                last.sent(input_at_paste.get(), entered);
             }
         }
-        match (pasted, saved) {
-            (true, Some(saved)) => {
-                saved.restore_after(paste::restore_delay(&cfg.target), written);
-            }
-            (false, Some(saved)) if !still_current() => {
-                saved.restore_now(written);
-            }
-            _ => {}
-        }
-        if !pasted {
-            input_activity::stop();
-        }
+        clipboard.finish(&cfg.target, pasted, !still_current());
 
         let outcome = match (pasted, entered) {
             (true, true) => "Pasted and sent",
@@ -140,7 +161,6 @@ impl Controller {
             // Cancelled during delivery: nothing is recorded or learned.
             return;
         }
-        metrics.paste_ms = (release_to_paste.as_millis() as u64).saturating_sub(metrics.stop_to_clipboard_ms);
         self.record(cfg, std::slice::from_ref(&result), &raw, &text, metrics, release_to_paste, pasted);
         self.shell.state_changed();
         self.schedule_idle_unload();
@@ -149,37 +169,20 @@ impl Controller {
     /// Paste the last transcript again, into the app it went to.
     pub fn paste_last(self: &Arc<Self>) {
         let Some(last) = self.last_paste.lock().clone() else { return };
-        let own = self.shell.own_windows();
-        let (restore, fits) = self.stores.settings.read(|s| (s.voice_dictation.restore_clipboard, s.voice_dictation.fits_to_cursor));
         let me = self.clone();
         std::thread::spawn(move || {
-            let saved = if restore { paste::SavedClipboard::take() } else { None };
-            let written = match paste::try_write_clipboard_text(&last.text) {
-                Ok(sequence) => sequence,
-                Err(failed) => {
-                    if let Some(saved) = saved {
-                        saved.restore_after_failed_write(failed);
-                    }
-                    return;
-                }
-            };
-            if fits {
-                input_activity::watch();
-            }
+            let Some(clipboard) = me.write_clipboard(&last.text) else { return };
             let input_at_paste = Cell::new(None);
-            if !paste::paste(&last.target, &own, || {
+            let pasted = paste::paste(&last.target, || {
                 input_at_paste.set(input_activity::count());
                 true
-            }) {
-                input_activity::stop();
+            });
+            clipboard.finish(&last.target, pasted, false);
+            if !pasted {
                 return;
             }
-            if let Some(saved) = saved {
-                saved.restore_after(paste::restore_delay(&last.target), written);
-            }
-            let mut stored = me.last_paste.lock();
-            if let Some(current) = stored.as_mut().filter(|c| c.at == last.at) {
-                *current = LastPaste { at: Instant::now(), input: input_at_paste.get(), pasted: true, entered: false, ..last };
+            if let Some(current) = me.last_paste.lock().as_mut().filter(|c| c.at == last.at) {
+                current.sent(input_at_paste.get(), false);
             }
         });
     }
@@ -187,13 +190,13 @@ impl Controller {
 
 /// Pieces of a long terminal paste, one after another. Returns whether all
 /// were sent.
-pub(super) fn paste_in_pieces(target: &target::Target, own: &[isize], chunks: &[String], still_current: impl Fn() -> bool) -> bool {
+pub(super) fn paste_in_pieces(target: &target::Target, chunks: &[String], still_current: impl Fn() -> bool) -> bool {
     for (i, chunk) in chunks.iter().enumerate() {
         if i > 0 {
             // Let the app read the clipboard before it changes.
             std::thread::sleep(Duration::from_millis(150));
         }
-        if !still_current() || !paste::set_clipboard_text(chunk) || !paste::paste(target, own, &still_current) {
+        if !still_current() || !paste::set_clipboard_text(chunk) || !paste::paste(target, &still_current) {
             return false;
         }
     }

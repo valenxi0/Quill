@@ -25,7 +25,7 @@ impl Controller {
     ) {
         metrics.at = Some(chrono::Utc::now());
         metrics.release_to_paste_ms = release_to_paste.as_millis() as u64;
-        *self.last_metrics.lock() = Some(metrics.clone());
+        metrics.paste_ms = metrics.release_to_paste_ms.saturating_sub(metrics.stop_to_clipboard_ms);
         let settings = self.stores.settings.get();
         let vd = &settings.voice_dictation;
         let app_name = if cfg.target.app_name.is_empty() { "Unknown app".to_string() } else { cfg.target.app_name.clone() };
@@ -41,7 +41,7 @@ impl Controller {
                     app_name: app_name.clone(),
                     app_exe: cfg.target.exe.clone(),
                     seconds_spoken: metrics.audio_seconds,
-                    release_to_paste_ms: release_to_paste.as_millis() as u64,
+                    release_to_paste_ms: metrics.release_to_paste_ms,
                     created_at: chrono::Utc::now(),
                     cleanup_note: cleanup_note(results),
                 })

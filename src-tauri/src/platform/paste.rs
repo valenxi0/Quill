@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow, SW_RESTORE,
 };
 
-use super::target::Target;
+use super::target::{is_own_window, Target};
 
 fn open_clipboard() -> bool {
     // Another app may hold it briefly.
@@ -58,14 +58,14 @@ pub enum WriteFailed {
 
 pub fn try_write_clipboard_text(text: &str) -> Result<u32, WriteFailed> {
     let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    replace_clipboard(|| unsafe { put(CF_UNICODETEXT.0 as u32, &bytes) })
+}
+
+fn replace_clipboard(fill: impl FnOnce() -> bool) -> Result<u32, WriteFailed> {
     if !open_clipboard() {
         return Err(WriteFailed::NotOpened);
     }
-    let ok = unsafe {
-        let _ = EmptyClipboard();
-        mark_private();
-        put(CF_UNICODETEXT.0 as u32, &bytes)
-    };
+    let ok = unsafe { refill(fill) };
     unsafe {
         let _ = CloseClipboard();
     }
@@ -73,10 +73,11 @@ pub fn try_write_clipboard_text(text: &str) -> Result<u32, WriteFailed> {
     if ok { Ok(sequence) } else { Err(WriteFailed::Emptied { sequence }) }
 }
 
-/// Keep what Quill puts on the clipboard out of Win+V history and cloud
-/// clipboard sync. The clipboard must be open.
-unsafe fn mark_private() {
+/// Empty the clipboard, which must be open, and run `fill` on it. What Quill
+/// puts there stays out of Win+V history and cloud clipboard sync.
+unsafe fn refill(fill: impl FnOnce() -> bool) -> bool {
     unsafe {
+        let _ = EmptyClipboard();
         for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
             let format = RegisterClipboardFormatW(name);
             if format != 0 {
@@ -84,6 +85,7 @@ unsafe fn mark_private() {
             }
         }
     }
+    fill()
 }
 
 /// Copy `bytes` into a movable global block and hand it to the clipboard,
@@ -253,13 +255,14 @@ fn put_back(snapshot: &Snapshot, sequence: u32) -> bool {
         let unchanged = unsafe { GetClipboardSequenceNumber() } == sequence;
         if unchanged {
             unsafe {
-                let _ = EmptyClipboard();
                 // The original copy is already in Win+V history; don't add it twice.
-                // The snapshot's own markers, if any, replace these.
-                mark_private();
-                for (format, bytes) in &snapshot.formats {
-                    put(*format, bytes);
-                }
+                // The snapshot's own markers, if any, replace the private ones.
+                refill(|| {
+                    for (format, bytes) in &snapshot.formats {
+                        put(*format, bytes);
+                    }
+                    true
+                });
             }
         }
         unsafe {
@@ -356,21 +359,13 @@ pub fn set_clipboard_image(png: &[u8], width: u32, height: u32, rgba: &[u8]) -> 
             dib.extend_from_slice(&[px[2], px[1], px[0], 255]);
         }
     }
-    if !open_clipboard() {
-        return false;
-    }
-    let ok = unsafe {
-        let _ = EmptyClipboard();
-        mark_private();
+    replace_clipboard(|| unsafe {
         let png_format = RegisterClipboardFormatW(w!("PNG"));
         let a = png_format != 0 && put(png_format, png);
         let b = put(CF_DIB.0 as u32, &dib);
         a || b
-    };
-    unsafe {
-        let _ = CloseClipboard();
-    }
-    ok
+    })
+    .is_ok()
 }
 
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
@@ -427,7 +422,7 @@ fn bring_to_front(hwnd: HWND) -> bool {
 
 /// Bring the captured target forward, or check the foreground window if the
 /// target is gone. False when it can't take a paste.
-pub fn focus(target: &Target, own_windows: &[isize]) -> bool {
+pub fn focus(target: &Target) -> bool {
     if target.elevated {
         return false;
     }
@@ -435,7 +430,7 @@ pub fn focus(target: &Target, own_windows: &[isize]) -> bool {
         target.hwnd()
     } else {
         let fg = unsafe { GetForegroundWindow() };
-        if fg.0.is_null() || own_windows.contains(&(fg.0 as isize)) {
+        if fg.0.is_null() || is_own_window(fg) {
             return false;
         }
         fg
@@ -450,8 +445,8 @@ pub fn focus(target: &Target, own_windows: &[isize]) -> bool {
 /// the target is gone. Returns whether a paste was sent.
 /// `still_current` is checked right before the keystroke, so a dictation
 /// cancelled while we waited never pastes.
-pub fn paste(target: &Target, own_windows: &[isize], still_current: impl Fn() -> bool) -> bool {
-    if !focus(target, own_windows) {
+pub fn paste(target: &Target, still_current: impl Fn() -> bool) -> bool {
+    if !focus(target) {
         return false;
     }
     wait_for_modifiers_up(Duration::from_millis(600));

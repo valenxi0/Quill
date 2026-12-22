@@ -1,4 +1,3 @@
-use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,11 +28,7 @@ impl Controller {
             return;
         }
         let Some(monitor) = crate::platform::screen::monitor_under_pointer() else { return };
-        if self.starting.swap(true, SeqCst) {
-            return;
-        }
-        self.start_inner(Some(monitor), false);
-        self.starting.store(false, SeqCst);
+        self.start_session(Some(monitor), false);
     }
 
     /// The Sketch bar's buttons and Ctrl+Z.
@@ -166,13 +161,12 @@ impl Controller {
             return self.fail_session(cfg.generation, DictationError::ClipboardFailed);
         }
         metrics.stop_to_clipboard_ms = stopped.elapsed().as_millis() as u64;
-        let own = self.shell.own_windows();
         let still_current = || self.is_current(cfg.generation);
         let terminal = cfg.recipe.context == AppContext::Terminal;
         let paths = saved.as_ref().map(|s| s.images.clone()).unwrap_or_default();
         // A GUI composer takes PNG data as an attachment; a terminal agent
         // such as Claude Code takes a pasted image path.
-        let mut pasted = !encoded.is_empty() && paste::focus(&cfg.target, &own) && still_current();
+        let mut pasted = !encoded.is_empty() && paste::focus(&cfg.target) && still_current();
         // Clicks while sketching move focus around the app; put it back in
         // the field the Sketch started from.
         if let (true, Some(id)) = (pasted, cfg.target.element_id) {
@@ -187,7 +181,7 @@ impl Controller {
                 } else {
                     paste::set_clipboard_image(&shot.png, shot.image.width, shot.image.height, &shot.image.rgba)
                 };
-                if !written || !paste::paste(&cfg.target, &own, still_current) {
+                if !written || !paste::paste(&cfg.target, still_current) {
                     pasted = false;
                     break;
                 }
@@ -198,7 +192,7 @@ impl Controller {
         }
         if pasted {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
-            pasted = paste_in_pieces(&cfg.target, &own, &chunks, still_current);
+            pasted = paste_in_pieces(&cfg.target, &chunks, still_current);
         }
         // Leave the whole text on the clipboard.
         paste::set_clipboard_text(&text);
@@ -221,7 +215,6 @@ impl Controller {
         }
         // History and stats get what was said; nothing is learned from a
         // Sketch's field.
-        metrics.paste_ms = (release_to_paste.as_millis() as u64).saturating_sub(metrics.stop_to_clipboard_ms);
         self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
         self.shell.state_changed();
         self.schedule_idle_unload();

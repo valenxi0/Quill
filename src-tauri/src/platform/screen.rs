@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
+    GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW, IsWindowVisible, SetWindowDisplayAffinity,
     WindowFromPoint, GA_ROOT, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 
@@ -204,12 +204,10 @@ fn place_of(hwnd: HWND) -> Option<Place> {
     }
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
     let root = if root.0.is_null() { hwnd } else { root };
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(root, Some(&mut pid)) };
-    if pid == std::process::id() {
+    if target::is_own_window(root) {
         return None;
     }
-    Some(Place { app: target::app_name_for_pid(pid), window: window_title(root), element: None })
+    Some(Place { app: target::app_name_for_pid(target::window_pid(root)), window: window_title(root), element: None })
 }
 
 /// The app in front and its window title.

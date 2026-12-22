@@ -47,7 +47,7 @@ impl Controller {
         };
         match act {
             Action::Start(by) => {
-                self.start_as(by == Binding::Raw);
+                self.start_session(None, by == Binding::Raw);
                 if self.phase() == Phase::Recording {
                     self.shortcut.lock().owner = Some((by, self.generation.load(SeqCst)));
                 }
@@ -101,19 +101,19 @@ impl Controller {
     }
 
     pub fn start(self: &Arc<Self>) {
-        self.start_as(false);
+        self.start_session(None, false);
     }
 
-    fn start_as(self: &Arc<Self>, raw: bool) {
-        // One start at a time (the hotkey and a launcher may race).
-        if self.phase().is_busy() || self.starting.swap(true, SeqCst) {
+    /// One start at a time: the hotkey and a launcher may race.
+    pub(super) fn start_session(self: &Arc<Self>, sketch: Option<crate::platform::screen::Monitor>, raw: bool) {
+        if self.starting.swap(true, SeqCst) {
             return;
         }
-        self.start_inner(None, raw);
+        self.start_inner(sketch, raw);
         self.starting.store(false, SeqCst);
     }
 
-    pub(super) fn start_inner(self: &Arc<Self>, sketch: Option<crate::platform::screen::Monitor>, raw: bool) {
+    fn start_inner(self: &Arc<Self>, sketch: Option<crate::platform::screen::Monitor>, raw: bool) {
         if self.phase().is_busy() {
             return;
         }
@@ -375,17 +375,7 @@ impl Controller {
         if let Some(s) = self.session.lock().take() {
             drop(s.recording);
         }
-        let me = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Phase::Cancelled.hold().unwrap_or_default());
-            me.transition(|v| {
-                if me.outcome_seq.load(SeqCst) != seq || v.phase.is_busy() {
-                    return false;
-                }
-                *v = DictationView::default();
-                true
-            });
-        });
+        self.idle_after(Phase::Cancelled.hold().unwrap_or_default(), seq);
         self.schedule_idle_unload();
     }
 }

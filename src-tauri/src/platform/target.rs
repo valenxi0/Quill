@@ -126,6 +126,16 @@ pub fn file_description(path: &str) -> Option<String> {
     }
 }
 
+pub(crate) fn window_pid(hwnd: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+pub(crate) fn is_own_window(hwnd: HWND) -> bool {
+    window_pid(hwnd) == std::process::id()
+}
+
 /// The full image path of a running process.
 pub(crate) fn process_path(pid: u32) -> Option<String> {
     let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
@@ -156,9 +166,7 @@ pub fn open_apps() -> Vec<KnownApp> {
     unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> windows::core::BOOL {
         if !unsafe { IsWindowVisible(hwnd) }.as_bool() { return true.into(); }
         let apps = unsafe { &mut *(param.0 as *mut Vec<KnownApp>) };
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
-        if let Ok(h) = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        if let Ok(h) = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, window_pid(hwnd)) } {
             let process = Process(h);
             if let Some(path) = exe_path(&process) {
                 let exe = path.rsplit('\\').next().unwrap_or(&path).to_lowercase();
@@ -181,8 +189,7 @@ pub fn capture(around: bool) -> Target {
     if hwnd.0.is_null() {
         return Target::default();
     }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    let pid = window_pid(hwnd);
     let class = class_name(hwnd);
     let shell = matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
 
