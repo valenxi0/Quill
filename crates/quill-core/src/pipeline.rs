@@ -148,8 +148,7 @@ pub fn process_segment_until(
             let cleaner = cleaner.as_deref_mut().expect("checked above");
             let directive = recipe.directive.expect("checked above");
             let mut cleaned = Vec::new();
-            // Cleanup may turn a misheard name into something else, so plain
-            // terms are put right first. The last step counts them.
+            // S1-mini may turn a misheard name into something else.
             let speech = knows_word.map_or_else(|| speech.clone(), |known| apply_by_sound(&speech, &plain, &known).text);
             for c in chunk(&speech, WORD_BUDGET) {
                 if let Some(digits) = itn.filter(|_| recipe.writes_numbers).and_then(|itn| only_figures(&c, terminal, itn)) {
@@ -209,8 +208,13 @@ fn clean_guarded(
     let result = if Instant::now() >= deadline {
         Err(CleanError::TimedOut)
     } else {
-        out.retries += usize::from(retries < RETRIES);
-        cleaner.clean(text, directive, deadline)
+        let start = Instant::now();
+        let cleaned = cleaner.clean(text, directive, deadline);
+        if retries < RETRIES {
+            out.retries += 1;
+            out.retry_time += start.elapsed();
+        }
+        cleaned
     };
     let result = match result {
         Ok(r) => r,
@@ -224,18 +228,10 @@ fn clean_guarded(
         return strip_hesitations(&result);
     };
     match halve(text).filter(|_| retries > 0) {
-        Some((a, b)) => {
-            let start = Instant::now();
-            let halves = [
-                clean_guarded(cleaner, &a, directive, itn, deadline, out, retries - 1),
-                clean_guarded(cleaner, &b, directive, itn, deadline, out, retries - 1),
-            ];
-            // The first split's time covers the splits inside it.
-            if retries == RETRIES {
-                out.retry_time += start.elapsed();
-            }
-            join(&halves)
-        }
+        Some((a, b)) => join(&[
+            clean_guarded(cleaner, &a, directive, itn, deadline, out, retries - 1),
+            clean_guarded(cleaner, &b, directive, itn, deadline, out, retries - 1),
+        ]),
         None => {
             out.kept.push(KeptReason::Guard(why));
             text.to_string()
@@ -439,7 +435,6 @@ mod tests {
         assert_eq!(slow.0, 7, "within the budget every half is retried");
         assert_eq!(out.restored(), 4);
         assert_eq!(out.retries, 6);
-        // Six calls of 50 ms, the nested ones counted once.
         assert!((300..600).contains(&out.retry_time.as_millis()), "{:?}", out.retry_time);
     }
 

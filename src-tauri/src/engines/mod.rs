@@ -65,6 +65,13 @@ pub struct Access {
 }
 
 impl Access {
+    pub fn add(&mut self, other: Access) {
+        self.waited += other.waited;
+        if let Some(load) = other.loaded {
+            *self.loaded.get_or_insert_default() += load;
+        }
+    }
+
     pub fn total(&self) -> Duration {
         self.waited + self.loaded.unwrap_or_default()
     }
@@ -290,8 +297,6 @@ mod cleanup_eval;
 mod tests {
     use super::*;
 
-    /// Releasing while the warm-up still loads the model is a wait, not a
-    /// slow recognition.
     #[test]
     #[ignore = "needs the installed Parakeet weights"]
     fn waiting_for_the_warm_up_is_told_apart_from_loading() {

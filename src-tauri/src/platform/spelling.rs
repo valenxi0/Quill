@@ -21,6 +21,13 @@ fn checker() -> Option<ISpellChecker> {
     }
 }
 
+/// The checker belongs to the thread that made it, and making one is slow.
+pub fn load_for_this_thread() {
+    CHECKER.with(|c| {
+        c.get_or_init(checker);
+    });
+}
+
 /// Without an English dictionary every word counts as known, so sound
 /// matching keeps to its strictest rule.
 pub fn is_word(word: &str) -> bool {

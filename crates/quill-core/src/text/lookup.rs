@@ -2,10 +2,8 @@
 //! copying. A guess only saves time. The decoder checks every token against
 //! the model and keeps the ones greedy decoding picks anyway.
 
-/// Tokens that must match before the ones after them are proposed.
-pub const MATCH: usize = 2;
-/// Most tokens proposed at once.
-pub const DRAFT: usize = 32;
+pub const MATCH_TOKENS: usize = 2;
+pub const MAX_DRAFT_TOKENS: usize = 32;
 
 /// What followed the latest place in `source` where the last `size` tokens
 /// of `written` appear, up to `max` tokens. Empty when they appear nowhere.

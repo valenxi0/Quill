@@ -62,8 +62,10 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     Err("no data chunk".into())
 }
 
-/// Every `name.wav` in `dir` with its `name.txt`: name, samples, reference.
-fn load_pairs(dir: &Path) -> Result<Vec<(String, Vec<f32>, String)>, String> {
+type Name = String;
+type Reference = String;
+
+fn load_pairs(dir: &Path) -> Result<Vec<(Name, Vec<f32>, Reference)>, String> {
     let mut wavs: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -109,7 +111,6 @@ pub fn word_errors(reference: &str, hypothesis: &str) -> (usize, usize) {
     (prev[h.len()], r.len())
 }
 
-/// Write a report to `%TEMP%\quill`, outside the repository.
 fn write_report(name: &str, report: &serde_json::Value) -> Result<(), String> {
     let dir = std::env::temp_dir().join("quill");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

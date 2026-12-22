@@ -120,6 +120,7 @@ struct Match {
     start: usize,
     end: usize,
     entry: usize,
+    by_sound: bool,
 }
 
 /// Non-overlapping matches, scanning left to right; at each position the
@@ -147,7 +148,7 @@ fn find_matches(tokens: &[Token], entries: &[&VocabEntry]) -> Vec<Match> {
                 if joined == keys[ei] && !norms[i].is_empty() && !norms[j - 1].is_empty() {
                     let better = best.map_or(true, |b| len > b.end - b.start);
                     if better {
-                        best = Some(Match { start: i, end: j, entry: ei });
+                        best = Some(Match { start: i, end: j, entry: ei, by_sound: false });
                     }
                     break;
                 }
@@ -164,31 +165,30 @@ fn find_matches(tokens: &[Token], entries: &[&VocabEntry]) -> Vec<Match> {
     out
 }
 
-/// Stretches between the exact matches that sound like a term.
-fn find_heard(tokens: &[Token], entries: &[&VocabEntry], exact: &[Match], is_word: &dyn Fn(&str) -> bool) -> Vec<Match> {
+fn find_by_sound(tokens: &[Token], entries: &[&VocabEntry], exact: &[Match], is_word: &dyn Fn(&str) -> bool) -> Vec<Match> {
     let terms: Vec<Option<Term>> = entries.iter().map(|e| Term::new(&e.phrase)).collect();
-    let written: Vec<String> = entries.iter().map(|e| normalize(&e.replacement)).collect();
+    let replacements: Vec<String> = entries.iter().map(|e| normalize(&e.replacement)).collect();
     let mut out = Vec::new();
     let mut i = 0;
-    for free_to in exact.iter().map(|m| m.start).chain([tokens.len()]) {
-        let free = &tokens[..free_to];
-        let mut here = heard_at(free, i, &terms, is_word);
-        while i < free_to {
-            let next = heard_at(free, i + 1, &terms, is_word);
-            // "a Torai" is a, then Tauri: a better match one word on wins.
-            let Some(h) = here.filter(|h: &Heard| next.is_none_or(|n| i + 1 >= h.end || n.score > h.score)) else {
+    for (gap_end, after_exact) in exact.iter().map(|m| (m.start, m.end)).chain([(tokens.len(), tokens.len())]) {
+        let gap = &tokens[..gap_end];
+        let mut here = heard_at(gap, i, &terms, is_word);
+        while i < gap_end {
+            let next = heard_at(gap, i + 1, &terms, is_word);
+            let next_fits_better = |h: &Heard| i + 1 < h.end && next.is_some_and(|n| n.score <= h.score);
+            let Some(h) = here.filter(|h| !next_fits_better(h)) else {
                 here = next;
                 i += 1;
                 continue;
             };
-            // Already written the way the entry writes it.
-            if normalize(&tokens[i..h.end].iter().map(|t| t.core.as_str()).collect::<String>()) != written[h.term] {
-                out.push(Match { start: i, end: h.end, entry: h.term });
+            let already_replaced = normalize(&tokens[i..h.end].iter().map(|t| t.core.as_str()).collect::<String>()) == replacements[h.term];
+            if !already_replaced {
+                out.push(Match { start: i, end: h.end, entry: h.term, by_sound: true });
             }
             i = h.end;
-            here = heard_at(free, i, &terms, is_word);
+            here = heard_at(gap, i, &terms, is_word);
         }
-        i = exact.iter().find(|m| m.start == free_to).map_or(free_to, |m| m.end);
+        i = after_exact;
     }
     out
 }
@@ -229,22 +229,20 @@ fn apply_matches(text: &str, entries: &[VocabEntry], kind: Option<EntryKind>, is
     }
     let tokens = tokenize(text);
     let mut matches = find_matches(&tokens, &active);
-    let exact = matches.len();
     if let Some(is_word) = is_word {
-        matches.extend(find_heard(&tokens, &active, &matches, is_word));
+        matches.extend(find_by_sound(&tokens, &active, &matches, is_word));
+        matches.sort_by_key(|m| m.start);
     }
     if matches.is_empty() {
         return Applied { text: text.to_string(), hits: vec![] };
     }
-    let mut matches: Vec<(Match, bool)> = matches.into_iter().enumerate().map(|(i, m)| (m, i >= exact)).collect();
-    matches.sort_by_key(|(m, _)| m.start);
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut hits = Vec::new();
     let mut i = 0;
-    for (m, by_sound) in matches {
+    for m in matches {
         out.extend_from_slice(&tokens[i..m.start]);
         let entry = active[m.entry];
-        let ending = if by_sound { split_possessive(&tokens[m.end - 1].core).1 } else { "" };
+        let ending = if m.by_sound { split_possessive(&tokens[m.end - 1].core).1 } else { "" };
         out.push(Token {
             sep: tokens[m.start].sep.clone(),
             lead: tokens[m.start].lead.clone(),
@@ -464,9 +462,8 @@ mod tests {
         VocabEntry::new(EntryKind::Vocabulary, p, r)
     }
 
-    /// A stand-in dictionary: knows these words, whatever their case.
     fn is_word(w: &str) -> bool {
-        "a about ask awesome base call christoph for for grab his in is me pedantic pic scale super tail the tory use we wrote"
+        "a about ask awesome base call christoph for grab his in is me pedantic pic scale super tail the tory use we wrote"
             .split(' ')
             .any(|k| k.eq_ignore_ascii_case(w))
     }

@@ -20,7 +20,7 @@ use llama_cpp_2::{list_llama_ggml_backend_devices, LlamaBackendDeviceType};
 use quill_core::text::directive::Directive;
 use quill_core::pipeline::{cleanup_budget, CleanError};
 use quill_core::text::finish::tidy_s1;
-use quill_core::text::lookup::{draft, DRAFT, MATCH};
+use quill_core::text::lookup::{draft, MATCH_TOKENS, MAX_DRAFT_TOKENS};
 
 use super::{gpu, TextCleaner};
 
@@ -66,12 +66,10 @@ struct Loaded {
     on_gpu: bool,
 }
 
-/// Drafting from the transcript (`quill_core::text::lookup`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Lookup {
-    /// Tokens that must match, and how many are then proposed.
-    pub size: usize,
-    pub max: usize,
+    pub match_tokens: usize,
+    pub max_draft: usize,
     /// A token decoded in a batch gets slightly different logits than one
     /// decoded alone. When the best two are closer than this, the token is
     /// decoded again alone, so the pick is the one plain decoding makes.
@@ -80,12 +78,11 @@ pub(crate) struct Lookup {
 
 impl Default for Lookup {
     fn default() -> Self {
-        Self { size: MATCH, max: DRAFT, margin: 0.5 }
+        Self { match_tokens: MATCH_TOKENS, max_draft: MAX_DRAFT_TOKENS, margin: 0.5 }
     }
 }
 
-/// How far the best logit is ahead of the second best.
-fn lead(logits: &[f32]) -> f32 {
+fn lead_over_second_best(logits: &[f32]) -> f32 {
     let (mut first, mut second) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
     for &l in logits {
         if l > first {
@@ -102,9 +99,7 @@ pub struct S1Mini {
     path: PathBuf,
     threads: usize,
     loaded: Option<Loaded>,
-    /// Draft from the transcript when on a GPU. On the CPU a longer batch
-    /// costs about as much as the tokens it saves.
-    pub(crate) lookup: Option<Lookup>,
+    pub(crate) gpu_lookup: Option<Lookup>,
 }
 
 // SAFETY: a llama.cpp context may move between threads as long as only one
@@ -113,7 +108,7 @@ unsafe impl Send for S1Mini {}
 
 impl S1Mini {
     pub fn new(path: PathBuf, threads: usize) -> Self {
-        Self { path, threads, loaded: None, lookup: Some(Lookup::default()) }
+        Self { path, threads, loaded: None, gpu_lookup: Some(Lookup::default()) }
     }
 
     fn load_model(&self, gpu: bool) -> Result<Box<LlamaModel>, String> {
@@ -192,7 +187,7 @@ impl TextCleaner for S1Mini {
     fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
         let start = Instant::now();
         let l = self.loaded.as_mut().ok_or_else(|| failed("S1-mini is not loaded."))?;
-        let lookup = self.lookup.filter(|_| l.on_gpu);
+        let lookup = self.gpu_lookup.filter(|_| l.on_gpu);
         let model: &LlamaModel = &l.model;
         l.ctx.clear_kv_cache_seq(Some(0), Some(l.prefix_len as u32), None).map_err(failed)?;
 
@@ -215,27 +210,25 @@ impl TextCleaner for S1Mini {
         let mut out = String::new();
         let mut written: Vec<LlamaToken> = Vec::with_capacity(budget);
         let mut pos = l.prefix_len + user.len();
-        let mut batch = LlamaBatch::new(1 + lookup.map_or(0, |l| l.max), 1);
+        let mut batch = LlamaBatch::new(1 + lookup.map_or(0, |l| l.max_draft), 1);
         // Where the logits that pick the next token are in the last batch:
         // first the prompt's last token, then the first of the batch.
         let mut logits_index = ((user.len() - 1) % N_BATCH as usize) as i32;
-        // Tokens decoded ahead of being picked. Each is kept only while the
-        // sampler picks the same one.
-        let mut ahead: &[LlamaToken] = &[];
+        let mut drafted: &[LlamaToken] = &[];
         'writing: while written.len() < budget {
             if Instant::now() >= deadline {
                 return Err(CleanError::TimedOut);
             }
             let mut agreed = 0;
             let token = loop {
-                if let (Some(lookup), Some(last), false) = (lookup, written.last(), ahead.is_empty()) {
-                    if lead(l.ctx.get_logits_ith(agreed as i32)) < lookup.margin {
+                if let (Some(lookup), Some(last), false) = (lookup, written.last(), drafted.is_empty()) {
+                    if lead_over_second_best(l.ctx.get_logits_ith(agreed as i32)) < lookup.margin {
                         pos += agreed;
                         l.ctx.clear_kv_cache_seq(Some(0), Some(pos as u32 - 1), None).map_err(failed)?;
                         batch.clear();
                         batch.add(*last, pos as i32 - 1, &[0], true).map_err(failed)?;
                         l.ctx.decode(&mut batch).map_err(failed)?;
-                        (ahead, agreed) = (&[], 0);
+                        (drafted, agreed) = (&[], 0);
                     }
                 }
                 let token = sampler.sample(&l.ctx, logits_index + agreed as i32);
@@ -248,18 +241,18 @@ impl TextCleaner for S1Mini {
                 if out.contains("<|im_end|>") || written.len() == budget {
                     break 'writing;
                 }
-                if ahead.get(agreed) != Some(&token) {
+                if drafted.get(agreed) != Some(&token) {
                     break token;
                 }
                 agreed += 1;
             };
             pos += agreed;
-            if agreed < ahead.len() {
+            if agreed < drafted.len() {
                 l.ctx.clear_kv_cache_seq(Some(0), Some(pos as u32), None).map_err(failed)?;
             }
-            ahead = lookup.map_or(&[], |l| draft(&user, &written, l.size, l.max.min(budget - written.len())));
+            drafted = lookup.map_or(&[], |l| draft(&user, &written, l.match_tokens, l.max_draft.min(budget - written.len())));
             batch.clear();
-            for (i, t) in std::iter::once(&token).chain(ahead).enumerate() {
+            for (i, t) in std::iter::once(&token).chain(drafted).enumerate() {
                 batch.add(*t, (pos + i) as i32, &[0], true).map_err(failed)?;
             }
             l.ctx.decode(&mut batch).map_err(failed)?;
@@ -285,14 +278,14 @@ impl TextCleaner for S1Mini {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quill_core::{context::AppContext, settings::CleanupLevel};
 
     #[test]
     fn lead_of_the_best_logit() {
-        assert_eq!(lead(&[1.0, 4.0, 3.5, -2.0]), 0.5);
-        assert_eq!(lead(&[2.0, 2.0]), 0.0);
-        assert_eq!(lead(&[5.0, 1.0, 2.0]), 3.0);
+        assert_eq!(lead_over_second_best(&[1.0, 4.0, 3.5, -2.0]), 0.5);
+        assert_eq!(lead_over_second_best(&[2.0, 2.0]), 0.0);
+        assert_eq!(lead_over_second_best(&[5.0, 1.0, 2.0]), 3.0);
     }
-    use quill_core::{context::AppContext, settings::CleanupLevel};
 
     #[test]
     fn control_line_uses_all_directive_fields() {

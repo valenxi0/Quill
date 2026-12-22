@@ -14,6 +14,7 @@ use quill_core::text::finish::join_seams;
 use quill_core::text::vocabulary::for_app;
 
 use crate::engines::{Access, EngineHost, TranscribeRequest};
+use crate::platform::spelling;
 
 use super::{Controller, Heard, Job, Metrics, SessionConfig};
 
@@ -25,9 +26,8 @@ impl Controller {
         std::thread::Builder::new()
             .name("quill-dictation".into())
             .spawn(move || {
-                // The dictionary loads per thread; do it while the user talks.
                 if !cfg.recipe.vocabulary.is_empty() {
-                    crate::platform::spelling::is_word("ready");
+                    spelling::load_for_this_thread();
                 }
                 let mut heard: Vec<Heard> = Vec::new();
                 let mut metrics = Metrics::default();
@@ -167,7 +167,7 @@ impl Controller {
             writes_numbers: vd.writes_numbers,
             has_cleanup,
             vocabulary: for_app(&vd.vocabulary, app_exe),
-            knows_word: Some(crate::platform::spelling::is_word),
+            knows_word: Some(spelling::is_word),
         };
         if has_cleanup && recipe.directive.is_some() && quill_core::langid::is_english(raw, None) {
             let _ = self.engines.with_cleaner(|_| ());
@@ -226,10 +226,7 @@ impl Cleaner for HostCleaner<'_> {
         self.calls += 1;
         match result {
             Ok((r, access)) => {
-                self.access.waited += access.waited;
-                if let Some(load) = access.loaded {
-                    self.access.loaded = Some(self.access.loaded.unwrap_or_default() + load);
-                }
+                self.access.add(access);
                 self.time += elapsed.saturating_sub(access.total());
                 r
             }

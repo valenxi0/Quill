@@ -52,7 +52,6 @@ impl Default for EarlySegmenter {
 }
 
 impl EarlySegmenter {
-    /// Other windows than the shipped ones, for the benchmark.
     pub fn with_windows(min_seconds: f32, search_seconds: f32) -> Self {
         Self { committed: 0, min_seconds, search_seconds }
     }

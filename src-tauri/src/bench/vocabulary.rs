@@ -19,7 +19,7 @@ use quill_core::text::vocabulary::{apply, apply_by_sound, EntryKind, VocabEntry}
 use super::{load_pairs, transcribe, words, BenchCleaner};
 use crate::engines::{EngineHost, TranscribeRequest};
 use crate::models::ModelManager;
-use crate::platform::spelling::is_word;
+use crate::platform::spelling::{is_word, load_for_this_thread};
 
 fn lines(path: &Path) -> Result<Vec<String>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -48,7 +48,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     let start = Instant::now();
-    is_word("hello");
+    load_for_this_thread();
     println!("dictionary ready in {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
 
     let terms = lines(&dir.join("terms.txt"))?;
@@ -64,7 +64,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         vocabulary: vocabulary.clone(),
         knows_word,
     };
-    // Terms said, then heard: as written, by sound, and the same after S1-mini.
     let (mut said, mut hits, mut wrong) = (0, [0usize; 4], [0usize; 4]);
     for (name, samples, reference) in load_pairs(&dir)? {
         let raw = transcribe(&host, EngineId::ParakeetS1, &samples, &TranscribeRequest::default())?.text;
@@ -111,7 +110,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             slowest = slowest.max(start.elapsed().as_secs_f64() * 1000.0);
             texts += 1;
             count += text.split_whitespace().count();
-            // Vocabulary replaces words in place, so what differs lines up.
             let (a, b): (Vec<&str>, Vec<&str>) = (written.split_whitespace().collect(), sound.split_whitespace().collect());
             let (mut i, mut j) = (0, 0);
             while j < b.len() {
@@ -119,11 +117,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     (i, j) = (i + 1, j + 1);
                     continue;
                 }
-                // The stretch ends where the next two words agree again.
-                let end = (i + 1..=a.len()).find(|&k| a[k..].iter().take(2).eq(b[j + 1..].iter().take(2))).unwrap_or(a.len());
-                println!("  replaced: {} -> {}   ({})", a[i..end].join(" "), b[j], a[i.saturating_sub(4)..(end + 3).min(a.len())].join(" "));
+                let words_agree_again = (i + 1..=a.len()).find(|&k| a[k..].iter().take(2).eq(b[j + 1..].iter().take(2))).unwrap_or(a.len());
+                println!("  replaced: {} -> {}   ({})", a[i..words_agree_again].join(" "), b[j], a[i.saturating_sub(4)..(words_agree_again + 3).min(a.len())].join(" "));
                 replaced += 1;
-                (i, j) = (end, j + 1);
+                (i, j) = (words_agree_again, j + 1);
             }
         }
     }

@@ -9,30 +9,22 @@
 
 use super::tokens::Token;
 
-/// Cost per sound of the term, up to which a stretch with a word the
-/// dictionary doesn't know counts as the term.
-const UNKNOWN_WORD: f32 = 0.2;
-/// The same for terms of five sounds or fewer, which other names come close
-/// to: Astra is not Astro.
-const UNKNOWN_WORD_SHORT: f32 = 0.08;
-/// The limit for a stretch of two or more words it does know.
-const KNOWN_WORDS: f32 = 0.06;
-/// Terms with fewer sounds are too easy to mistake for something else.
-const MIN_SOUNDS: usize = 4;
-/// Two terms this close to each other are a guess, so neither is used.
-const TOO_CLOSE: f32 = 0.04;
-/// Longest stretch compared with a one-word term.
-const EXTRA_WORDS: usize = 2;
+const MAX_SCORE_LONG_TERM: f32 = 0.2;
+const MAX_SCORE_SHORT_TERM: f32 = 0.08;
+const MAX_SCORE_ALL_DICTIONARY_WORDS: f32 = 0.06;
+const MIN_TERM_SOUNDS: usize = 4;
+const MIN_LEAD_OVER_OTHER_TERMS: f32 = 0.04;
+const MAX_EXTRA_WORDS: usize = 2;
+const CHEAPEST_GAP: f32 = 0.3;
+const MAX_FIRST_SOUND_COST: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sound {
-    // Vowels, by where they are made.
     I,
     E,
     A,
     O,
     U,
-    /// An unstressed or unclear vowel.
     Schwa,
     P,
     B,
@@ -64,8 +56,7 @@ fn is_vowel(s: Sound) -> bool {
     matches!(s, I | E | A | O | U | Schwa)
 }
 
-/// Cost of hearing one sound as another: 0 same, 1 unrelated.
-fn swap(a: Sound, b: Sound) -> f32 {
+fn swap_cost(a: Sound, b: Sound) -> f32 {
     if a == b {
         return 0.0;
     }
@@ -88,10 +79,9 @@ fn swap(a: Sound, b: Sound) -> f32 {
     }
 }
 
-/// Cost of a sound that is there on one side only.
-fn gap(s: Sound) -> f32 {
+fn gap_cost(s: Sound) -> f32 {
     match s {
-        Schwa => 0.3,
+        Schwa => CHEAPEST_GAP,
         H | Y | W => 0.5,
         s if is_vowel(s) => 0.5,
         _ => 1.0,
@@ -99,19 +89,17 @@ fn gap(s: Sound) -> f32 {
 }
 
 fn distance(a: &[Sound], b: &[Sound]) -> f32 {
-    let mut prev: Vec<f32> = std::iter::once(0.0).chain(b.iter().scan(0.0, |t, s| Some({ *t += gap(*s); *t }))).collect();
+    let mut prev: Vec<f32> = std::iter::once(0.0).chain(b.iter().scan(0.0, |t, s| Some({ *t += gap_cost(*s); *t }))).collect();
     for x in a {
-        let mut cur = vec![prev[0] + gap(*x)];
+        let mut cur = vec![prev[0] + gap_cost(*x)];
         for (j, y) in b.iter().enumerate() {
-            cur.push((prev[j] + swap(*x, *y)).min(prev[j + 1] + gap(*x)).min(cur[j] + gap(*y)));
+            cur.push((prev[j] + swap_cost(*x, *y)).min(prev[j + 1] + gap_cost(*x)).min(cur[j] + gap_cost(*y)));
         }
         prev = cur;
     }
     prev[b.len()]
 }
 
-/// Spellings read left to right, longest first: letters, where they apply,
-/// and their sounds.
 #[derive(Clone, Copy, PartialEq)]
 enum At {
     Any,
@@ -119,7 +107,7 @@ enum At {
     End,
 }
 
-const RULES: &[(&str, At, &[Sound])] = &[
+const RULES_LONGEST_FIRST: &[(&str, At, &[Sound])] = &[
     ("tion", At::Any, &[Sh, Schwa, N]),
     ("sion", At::Any, &[Zh, Schwa, N]),
     ("eigh", At::Any, &[E]),
@@ -178,8 +166,7 @@ const RULES: &[(&str, At, &[Sound])] = &[
     ("y", At::Start, &[Y]),
 ];
 
-/// Lowercase ASCII letters only, common accents folded.
-fn letters(word: &str) -> Vec<char> {
+fn ascii_letters(word: &str) -> Vec<char> {
     word.chars()
         .flat_map(char::to_lowercase)
         .filter_map(|c| match c {
@@ -199,13 +186,21 @@ fn letters(word: &str) -> Vec<char> {
         .collect()
 }
 
+fn push_undoubled(out: &mut Vec<Sound>, sounds: &[Sound]) {
+    for s in sounds {
+        if out.last() != Some(s) {
+            out.push(*s);
+        }
+    }
+}
+
 fn sounds_of_word(word: &str) -> Vec<Sound> {
-    let l = letters(word);
+    let l = ascii_letters(word);
     let mut out: Vec<Sound> = Vec::new();
     let mut i = 0;
     let vowel = |c: char| "aeiouy".contains(c);
     while i < l.len() {
-        let rule = RULES.iter().find(|(spelling, at, _)| {
+        let rule = RULES_LONGEST_FIRST.iter().find(|(spelling, at, _)| {
             let n = spelling.len();
             l[i..].iter().take(n).copied().eq(spelling.chars())
                 && match at {
@@ -219,7 +214,6 @@ fn sounds_of_word(word: &str) -> Vec<Sound> {
             None => {
                 let next = l.get(i + 1).copied();
                 let soft = matches!(next, Some('e' | 'i' | 'y'));
-                // A closing e is silent after a consonant: "base", "pine".
                 let silent_e = l[i] == 'e' && i + 1 == l.len() && i > 1 && !vowel(l[i - 1]);
                 (1, match l[i] {
                     'e' if silent_e => &[],
@@ -253,12 +247,7 @@ fn sounds_of_word(word: &str) -> Vec<Sound> {
                 })
             }
         };
-        for s in sounds {
-            // A doubled letter is one sound.
-            if out.last() != Some(s) {
-                out.push(*s);
-            }
-        }
+        push_undoubled(&mut out, sounds);
         i += used;
     }
     out
@@ -267,17 +256,12 @@ fn sounds_of_word(word: &str) -> Vec<Sound> {
 fn sounds<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<Sound> {
     let mut out: Vec<Sound> = Vec::new();
     for w in words {
-        for s in sounds_of_word(w) {
-            if out.last() != Some(&s) {
-                out.push(s);
-            }
-        }
+        push_undoubled(&mut out, &sounds_of_word(w));
     }
     out
 }
 
-/// "GPT", "k8s": said letter by letter, so spelling says nothing about sound.
-fn is_spelled_out(word: &str) -> bool {
+fn is_said_letter_by_letter(word: &str) -> bool {
     word.chars().any(|c| c.is_ascii_digit()) || (word.chars().count() > 1 && !word.chars().any(char::is_lowercase))
 }
 
@@ -302,12 +286,29 @@ impl Term {
     /// `None` when the phrase is too short or not said as words.
     pub fn new(phrase: &str) -> Option<Self> {
         let words: Vec<&str> = phrase.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
-        if words.is_empty() || words.iter().any(|w| is_spelled_out(w)) || phrase.chars().any(|c| c.is_alphabetic() && letters(&c.to_string()).is_empty()) {
+        if words.is_empty() || words.iter().any(|w| is_said_letter_by_letter(w)) || phrase.chars().any(|c| c.is_alphabetic() && ascii_letters(&c.to_string()).is_empty()) {
             return None;
         }
         let sounds = sounds(words.iter().copied());
         let consonants = sounds.iter().filter(|s| !is_vowel(**s)).count();
-        (sounds.len() >= MIN_SOUNDS && consonants >= 2).then_some(Self { sounds, words: words.len() })
+        (sounds.len() >= MIN_TERM_SOUNDS && consonants >= 2).then_some(Self { sounds, words: words.len() })
+    }
+
+    fn max_score(&self) -> f32 {
+        match self.sounds.len() {
+            0..=5 => MAX_SCORE_SHORT_TERM,
+            6 => (MAX_SCORE_LONG_TERM + MAX_SCORE_SHORT_TERM) / 2.0,
+            _ => MAX_SCORE_LONG_TERM,
+        }
+    }
+
+    fn score(&self, heard: &[Sound]) -> Option<f32> {
+        let size = self.sounds.len() as f32;
+        let best_possible = (heard.len() as f32 - size).abs() * CHEAPEST_GAP / size;
+        if best_possible > self.max_score() || swap_cost(*heard.first()?, self.sounds[0]) > MAX_FIRST_SOUND_COST {
+            return None;
+        }
+        Some(distance(heard, &self.sounds) / size).filter(|s| *s <= self.max_score())
     }
 }
 
@@ -323,62 +324,33 @@ pub struct Heard {
 /// The term the words from `start` on sound like, if one does clearly
 /// enough. `is_word` says whether the dictionary knows a word.
 pub fn heard_at(tokens: &[Token], start: usize, terms: &[Option<Term>], is_word: &dyn Fn(&str) -> bool) -> Option<Heard> {
-    let longest = terms.iter().flatten().map(|t| t.words + EXTRA_WORDS).max()?;
-    let mut best: Option<Heard> = None;
-    let mut runner_up = f32::INFINITY;
+    let longest = terms.iter().flatten().map(|t| t.words + MAX_EXTRA_WORDS).max()?;
+    let mut candidates: Vec<Heard> = Vec::new();
     for end in start + 1..=(start + longest).min(tokens.len()) {
+        let count = end - start;
         let last = &tokens[end - 1];
-        // Punctuation or a line break inside a stretch parts it.
-        let parted = end - 1 > start && (!last.lead.is_empty() || !tokens[end - 2].trail.is_empty() || last.sep.contains('\n'));
-        let (stem, ending) = split_possessive(&last.core);
-        if parted || stem.is_empty() || is_spelled_out(stem) {
+        let punctuation_between = count > 1 && (!last.lead.is_empty() || !tokens[end - 2].trail.is_empty() || last.sep.contains('\n'));
+        let (stem, possessive) = split_possessive(&last.core);
+        if punctuation_between || stem.is_empty() || is_said_letter_by_letter(stem) {
             break;
         }
         let words = || tokens[start..end - 1].iter().map(|t| t.core.as_str()).chain([stem]);
         let heard = sounds(words());
-        let Some(first) = heard.first() else { break };
-        let mut known: Option<bool> = None;
-        for (ti, term) in terms.iter().enumerate() {
-            let Some(term) = term.as_ref().filter(|t| end - start <= t.words + EXTRA_WORDS) else { continue };
-            let size = term.sounds.len() as f32;
-            let limit = match term.sounds.len() {
-                0..=5 => UNKNOWN_WORD_SHORT,
-                6 => (UNKNOWN_WORD + UNKNOWN_WORD_SHORT) / 2.0,
-                _ => UNKNOWN_WORD,
-            };
-            // Too long or short to fit, whatever the sounds are.
-            if (heard.len() as f32 - size).abs() * 0.3 > limit * size {
-                continue;
-            }
-            // How a name starts is rarely misheard.
-            if swap(*first, term.sounds[0]) > 0.5 {
-                continue;
-            }
-            let score = distance(&heard, &term.sounds) / size;
-            if score > limit {
-                continue;
-            }
-            let known = *known.get_or_insert_with(|| words().all(is_word));
-            if known && (end - start == 1 || score > KNOWN_WORDS) {
-                continue;
-            }
-            match &best {
-                Some(b) if score >= b.score => {
-                    if b.term != ti {
-                        runner_up = runner_up.min(score);
-                    }
-                }
-                _ => {
-                    if let Some(b) = best.filter(|b| b.term != ti) {
-                        runner_up = runner_up.min(b.score);
-                    }
-                    best = Some(Heard { end, term: ti, score });
-                }
-            }
+        let mut fits: Vec<Heard> = terms
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| Some((i, t.as_ref().filter(|t| count <= t.words + MAX_EXTRA_WORDS)?)))
+            .filter_map(|(term, t)| Some(Heard { end, term, score: t.score(&heard)? }))
+            .collect();
+        if !fits.is_empty() && words().all(is_word) {
+            fits.retain(|h| count > 1 && h.score <= MAX_SCORE_ALL_DICTIONARY_WORDS);
         }
-        if !ending.is_empty() {
+        candidates.extend(fits);
+        if !possessive.is_empty() {
             break;
         }
     }
-    best.filter(|b| runner_up - b.score >= TOO_CLOSE)
+    let best = candidates.iter().copied().min_by(|a, b| a.score.total_cmp(&b.score))?;
+    let unrivalled = candidates.iter().all(|c| c.term == best.term || c.score - best.score >= MIN_LEAD_OVER_OTHER_TERMS);
+    unrivalled.then_some(best)
 }

@@ -26,8 +26,8 @@ use crate::vad::Vad;
 /// The monitor wakes every 83 ms and looks for a cut once a second has passed.
 const CHECK_EVERY: usize = SAMPLE_RATE * 83 * 13 / 1000;
 
-/// A stretch to recognize, and when it reached the worker, in seconds.
-type Piece = (Range<usize>, f64);
+type ReadyAtSeconds = f64;
+type Piece = (Range<usize>, ReadyAtSeconds);
 
 fn replay(samples: &[f32], windows: &[(f32, f32)]) -> Result<Vec<Vec<Piece>>, String> {
     let mut vad = Vad::new().ok_or("the voice activity detector did not start")?;
@@ -102,8 +102,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let mut totals: Vec<Totals> = windows.iter().map(|_| Totals::default()).collect();
     for (_, samples, reference) in &clips {
-        // Windows that cut a clip the same way share the decode and its time.
-        let mut decoded: HashMap<Range<usize>, (String, f64)> = HashMap::new();
+        let mut decoded_once: HashMap<Range<usize>, (String, f64)> = HashMap::new();
         let mut first = String::new();
         for (i, pieces) in replay(samples, &windows)?.into_iter().enumerate() {
             let released = samples.len() as f64 / SAMPLE_RATE as f64;
@@ -112,13 +111,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             t.pieces += pieces.len();
             t.tails.push(pieces.last().filter(|p| p.1 == released).map_or(0.0, |(r, _)| r.len() as f64 / SAMPLE_RATE as f64));
             for (range, ready_at) in pieces {
-                if !decoded.contains_key(&range) {
+                if !decoded_once.contains_key(&range) {
                     let start = Instant::now();
                     let text = transcribe(&host, EngineId::ParakeetS1, &samples[range.clone()], &request)?.text;
-                    decoded.insert(range.clone(), (text, start.elapsed().as_secs_f64()));
+                    decoded_once.insert(range.clone(), (text, start.elapsed().as_secs_f64()));
                 }
-                let (text, took) = &decoded[&range];
-                // One worker, in order: a piece waits for the one before it.
+                let (text, took) = &decoded_once[&range];
                 free_at = free_at.max(ready_at) + took;
                 texts.push(text.clone());
             }

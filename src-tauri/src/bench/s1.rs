@@ -35,7 +35,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
                     .map(|w| {
                         let mut n = w.split('/');
                         let mut next = || n.next();
-                        Some(Some(Lookup { size: next()?.parse().ok()?, max: next()?.parse().ok()?, margin: next()?.parse().ok()? }))
+                        Some(Some(Lookup { match_tokens: next()?.parse().ok()?, max_draft: next()?.parse().ok()?, margin: next()?.parse().ok()? }))
                     })
                     .collect::<Option<_>>()
                     .ok_or("--drafts needs match/draft/margin,…")?;
@@ -69,7 +69,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         for (t, text) in texts.iter().enumerate() {
             for turn in 0..ways.len() {
                 let w = (turn + pass + t) % ways.len();
-                s1.lookup = ways[w];
+                s1.gpu_lookup = ways[w];
                 let deadline = Instant::now() + cleanup_budget(text.split_whitespace().count());
                 let start = Instant::now();
                 let out = s1.clean(text, Directive::default(), deadline).map_err(|e| e.to_string())?;
@@ -83,7 +83,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
     let medians: Vec<Vec<f64>> = times.iter().map(|w| w.iter().map(|t| median(t)).collect()).collect();
     let mut report = Vec::new();
     for (w, way) in ways.iter().enumerate() {
-        let label = way.map_or("plain".to_string(), |l| format!("lookup {}/{}/{}", l.size, l.max, l.margin));
+        let label = way.map_or("plain".to_string(), |l| format!("lookup {}/{}/{}", l.match_tokens, l.max_draft, l.margin));
         let total: f64 = medians[w].iter().sum();
         let ratios: Vec<f64> = medians[0].iter().zip(&medians[w]).map(|(a, b)| a / b).collect();
         let different: Vec<usize> = (0..texts.len()).filter(|&t| outputs[w][t] != outputs[0][t]).collect();
