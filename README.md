@@ -19,7 +19,7 @@ Screenshots are from one PC. Its shortcut is Alt+`, Sketch is Alt+D, and Dots is
 - Hold or lock: hold to talk, or tap twice to keep going. One quick tap pastes nothing.
 - The shortcut can be a mouse side button, or Right Ctrl or Right Alt alone. Dictate without cleanup pastes the words as spoken.
 - Sketch, **Ctrl+Alt+S**: talk while you mark the screen. Hold Shift and move to draw. Press again to paste the shots and what you said.
-- The pill, under General then Appearance: Bars, Waveform, Dots, or Glow.
+- The pill, on the Dictation page: Bars, Waveform, Dots, or Glow.
 
 ![Recording pill choices](docs/screenshots/settings-pill.jpg)
 
@@ -27,7 +27,7 @@ Screenshots are from one PC. Its shortcut is Alt+`, Sketch is Alt+D, and Dots is
 
 ![Quill Sketch](docs/screenshots/settings-sketch.jpg)
 
-Live preview, under Dictation, shows the words as you speak. Say "press enter" to send, once that option is on. The window stays dark, including the title bar.
+Live preview, under More on the Dictation page, shows the words as you speak. Say "press enter" to send, once that option is on. The window stays dark, including the title bar.
 
 Parakeet and S1-mini are the default. S1-mini cleans English: Verbatim, Casual, Polished, or Compose, and a different style for an app you pick. Whisper Tiny, Base, Turbo, and Cohere Transcribe are also available.
 
@@ -49,7 +49,7 @@ Insights store counts on your PC, including words dictated and the app you used.
 
 Quill uses Rust and Tauri, with React and TypeScript for Settings and the recording overlay. See [Development](docs/DEVELOPMENT.md) for build instructions, bug reports, and pull requests.
 
-Quill is [MIT licensed](LICENSE). Bundled runtimes and downloaded models have their own licenses, listed in the development guide and in Settings under General.
+Quill is [MIT licensed](LICENSE). Bundled runtimes and downloaded models have their own licenses, listed in the development guide and in Settings under More.
 
 ## Troubleshooting
 

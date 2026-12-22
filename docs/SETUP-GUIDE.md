@@ -30,7 +30,7 @@ Quill opens a short setup:
    - **Hold or lock**: hold the keys while you talk, or tap them twice quickly to keep recording hands-free until you press them again. A single quick tap pastes nothing.
 
    The shortcut can also be a mouse side button (back or forward), or Right Ctrl or Right Alt pressed on its own. Click the shortcut button, then press the side button, or tap Right Ctrl or Right Alt and let go. Right Ctrl or Right Alt alone waits a moment before it acts, so other shortcuts keep working. In Push to talk and Hold or lock, hold it about a fifth of a second before you speak; a shorter tap does not start a recording. In Toggle, tap it and let go. Pressed with another key, a click, or the scroll wheel (Ctrl+C, Ctrl+click) within that moment, it does nothing in Quill. If the recording had already started, a key, click, or scroll within its first second drops it without pasting; after that, Quill keeps recording and the key works as usual. On keyboards with an AltGr key, Right Alt types characters, so pick Right Ctrl instead.
-3. **Choose an engine**: the speech engine downloads once and then works offline. You must download one to continue.
+3. **Choose a speech model**: it downloads once and then works offline. You must download one to continue.
    - **Parakeet + S1-mini** (recommended, 1.15 GB): the best results for English, with automatic clean-up.
    - **Whisper Tiny** (78 MB): the smallest and fastest, for slow connections or older PCs.
    - **Whisper Turbo**: best if you dictate in several languages.
@@ -47,23 +47,23 @@ Quill opens a short setup:
 
 Press **Esc twice within one second** to cancel a recording or stop transcription. A single press does not cancel dictation.
 
-Quill starts with Windows and waits in the **tray**: the icons near the clock, bottom right. You may need to click the **^** arrow to see it. Click Quill's icon to open Settings, where you can change the shortcut or engine, add words it should spell your way, and see your stats.
+Quill starts with Windows and waits in the **tray**: the icons near the clock, bottom right. You may need to click the **^** arrow to see it. Click Quill's icon to open Settings, where you can change the shortcut or speech model, add words it should spell your way, and see your stats.
 
 ## Updates
 
-Quill checks for updates daily when its GitHub release feed is accessible. In **Settings → General → Updates**, check manually or install an available update. You can also download **Quill-Setup.exe** again and run it over your copy. Your settings and downloaded engines are kept.
+Quill checks for updates daily when its GitHub release feed is accessible. On the **Settings** page, check manually or install an available update. You can also download **Quill-Setup.exe** again and run it over your copy. Your settings and downloaded engines are kept.
 
-To hear about new versions, open [the repo](https://github.com/valenxi0/Quill) and click **Watch → Custom → Releases**. GitHub will email you each time one is published. In Quill, **Settings → General → Updates → Releases page** opens the same place.
+To hear about new versions, open [the repo](https://github.com/valenxi0/Quill) and click **Watch → Custom → Releases**. GitHub will email you each time one is published. In Quill, **What's new** on the **Settings** page opens the same place.
 
 ## Troubleshooting
 
 - **Nothing happens when I press the shortcut.** Check that Quill's icon is in the tray. If it isn't, open Quill from the Start menu.
-- **I want some dictations without cleanup.** Under Settings → Dictation, set **Dictate without cleanup** to a second shortcut. It works like your main shortcut but pastes your words as spoken. Click **Clear** to remove it.
+- **I want some dictations without cleanup.** On the **Dictation** page, open **More** and set **Shortcut without cleanup** to a second shortcut. It works like your main shortcut but pastes your words as spoken. Click **Clear** to remove it.
 - **The shortcut stays on the default.** Click the shortcut button, hold Ctrl, Alt, Shift or Win, then press another key, such as Space. Modifier keys alone do not save a shortcut, except Right Ctrl or Right Alt tapped and let go on their own. Keep Settings in focus and check for an error below the button. If Quill reports a keyboard hook error, quit it from the tray and reopen it.
 - **"Microphone access is off"**: open **Settings → Privacy & security → Microphone** and turn on both **Microphone access** and **Let desktop apps access your microphone**.
-- **Quill records from the wrong microphone.** Choose one under **Settings → Dictation → Audio → Microphone**. With **System default**, Quill follows the Windows default, except that it skips a Bluetooth headset's mic when another mic is connected. Turn off **Avoid Bluetooth headset mics** to use the headset anyway.
+- **Quill records from the wrong microphone.** Choose one on the **Dictation** page, next to **Microphone**. With **System default**, Quill follows the Windows default, except that it skips a Bluetooth headset's mic when another mic is connected. Turn off **Avoid Bluetooth headset mics**, under **More**, to use the headset anyway.
 - **The text was copied but not pasted.** Some windows, like those run as administrator, don't accept typing from other apps. The text is still on your clipboard, so press **Ctrl+V**. With **Put back what you copied** on, the text stays on the clipboard whenever the paste didn't happen.
-- **My clipboard has the transcript instead of what I copied.** Quill leaves the transcript on the clipboard by default. Turn on **Settings → Cleanup → Pasting → Put back what you copied** to get your copy back after each paste. In Remote Desktop windows it comes back after 3 seconds, so the remote PC has time to read the paste.
+- **My clipboard has the transcript instead of what I copied.** Quill leaves the transcript on the clipboard by default. On the **Writing** page, open **More** and turn on **Put back what you copied** to get your copy back after each paste. In Remote Desktop windows it comes back after 3 seconds, so the remote PC has time to read the paste.
 
 ## Smart App Control
 
