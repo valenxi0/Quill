@@ -85,7 +85,7 @@ impl Controller {
 
         // Only "press enter" was said: press it and deliver no text.
         if delivery.text.is_empty() {
-            let pressed = paste::focus(&cfg.target) && still_current() && paste::press_enter();
+            let pressed = paste::focus(&cfg.target).is_some_and(|front| paste::press_enter(front, still_current));
             if pressed {
                 if let Some(last) = self.last_paste.lock().as_mut() {
                     last.pasted = false;
@@ -122,7 +122,7 @@ impl Controller {
             input_at_paste.set(input_activity::count());
             still_current()
         };
-        let pasted = if chunks.len() > 1 {
+        let front = if chunks.len() > 1 {
             let sent = paste_in_pieces(&cfg.target, &chunks, before_keys);
             // Leave the whole text on the clipboard, not the last piece.
             clipboard.sequence = paste::write_clipboard_text(&delivery.text).unwrap_or(clipboard.sequence);
@@ -130,10 +130,11 @@ impl Controller {
         } else {
             paste::paste(&cfg.target, before_keys)
         };
-        let entered = pasted && delivery.press_enter && still_current() && {
+        let pasted = front.is_some();
+        let entered = front.filter(|_| delivery.press_enter).is_some_and(|front| {
             std::thread::sleep(Duration::from_millis(120));
-            paste::press_enter()
-        };
+            paste::press_enter(front, still_current)
+        });
         let release_to_paste = stopped.elapsed();
         if pasted {
             if let Some(last) = self.last_paste.lock().as_mut() {
@@ -176,7 +177,8 @@ impl Controller {
             let pasted = paste::paste(&last.target, || {
                 input_at_paste.set(input_activity::count());
                 true
-            });
+            })
+            .is_some();
             clipboard.finish(&last.target, pasted, false);
             if !pasted {
                 return;
@@ -188,17 +190,19 @@ impl Controller {
     }
 }
 
-/// Pieces of a long terminal paste, one after another. Returns whether all
-/// were sent.
-pub(super) fn paste_in_pieces(target: &target::Target, chunks: &[String], still_current: impl Fn() -> bool) -> bool {
+/// Pieces of a long terminal paste, one after another. Returns where they
+/// went, if all were sent.
+pub(super) fn paste_in_pieces(target: &target::Target, chunks: &[String], still_current: impl Fn() -> bool) -> Option<paste::Front> {
+    let mut front = None;
     for (i, chunk) in chunks.iter().enumerate() {
         if i > 0 {
             // Let the app read the clipboard before it changes.
             std::thread::sleep(Duration::from_millis(150));
         }
-        if !still_current() || !paste::set_clipboard_text(chunk) || !paste::paste(target, &still_current) {
-            return false;
+        if !still_current() || !paste::set_clipboard_text(chunk) {
+            return None;
         }
+        front = Some(paste::paste(target, &still_current)?);
     }
-    true
+    front
 }

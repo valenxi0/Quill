@@ -166,7 +166,7 @@ impl Controller {
         let paths = saved.as_ref().map(|s| s.images.clone()).unwrap_or_default();
         // A GUI composer takes PNG data as an attachment; a terminal agent
         // such as Claude Code takes a pasted image path.
-        let mut pasted = !encoded.is_empty() && paste::focus(&cfg.target) && still_current();
+        let mut pasted = !encoded.is_empty() && paste::focus(&cfg.target).is_some() && still_current();
         // Clicks while sketching move focus around the app; put it back in
         // the field the Sketch started from.
         if let (true, Some(id)) = (pasted, cfg.target.element_id) {
@@ -181,7 +181,7 @@ impl Controller {
                 } else {
                     paste::set_clipboard_image(&shot.png, shot.image.width, shot.image.height, &shot.image.rgba)
                 };
-                if !written || !paste::paste(&cfg.target, still_current) {
+                if !written || paste::paste(&cfg.target, still_current).is_none() {
                     pasted = false;
                     break;
                 }
@@ -192,7 +192,7 @@ impl Controller {
         }
         if pasted {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
-            pasted = paste_in_pieces(&cfg.target, &chunks, still_current);
+            pasted = paste_in_pieces(&cfg.target, &chunks, still_current).is_some();
         }
         // Leave the whole text on the clipboard.
         paste::set_clipboard_text(&text);

@@ -15,6 +15,10 @@
 - Vocabulary also catches words that sound like a term, such as "graphina" for Grafana, in English. Words in the dictionary are left alone.
 - "Keep insights" also records how long each step of a dictation took: loading, recognition, cleanup, retries, and pasting, and whether the GPU was used. It stays on your PC and never includes your words.
 
+### Fixed
+
+- Text and "press enter" only go to the window you dictated into. If another window comes forward just before the paste, Quill keeps the text on the clipboard and says "Copied only".
+
 ## [0.3.2] - 2026-11-11
 
 ### Added

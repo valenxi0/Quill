@@ -21,8 +21,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SetForegroundWindow,
-    ShowWindow, SW_RESTORE,
+    BringWindowToTop, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SetForegroundWindow,
+    ShowWindow, GA_ROOTOWNER, SW_RESTORE,
 };
 
 use super::target::{is_own_window, Target};
@@ -398,12 +398,23 @@ fn wait_for_modifiers_up(max: Duration) {
     }
 }
 
-fn bring_to_front(hwnd: HWND) -> bool {
+/// Whether keystrokes sent now reach `hwnd`, or a dialog of its own.
+fn in_front(hwnd: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg == hwnd {
-            return true;
-        }
+        !fg.0.is_null() && (fg == hwnd || GetAncestor(fg, GA_ROOTOWNER) == GetAncestor(hwnd, GA_ROOTOWNER))
+    }
+}
+
+/// How long Windows may take to finish a switch it accepted.
+const SWITCH: Duration = Duration::from_millis(200);
+
+fn bring_to_front(hwnd: HWND) -> bool {
+    if in_front(hwnd) {
+        return true;
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
@@ -412,69 +423,94 @@ fn bring_to_front(hwnd: HWND) -> bool {
         let me = GetCurrentThreadId();
         let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
         let _ = BringWindowToTop(hwnd);
-        let ok = SetForegroundWindow(hwnd).as_bool();
+        let _ = SetForegroundWindow(hwnd);
         if attached {
             let _ = AttachThreadInput(me, fg_thread, false);
         }
-        ok || GetForegroundWindow() == hwnd
     }
+    let start = Instant::now();
+    while !in_front(hwnd) {
+        if start.elapsed() >= SWITCH {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
 }
 
-/// Bring the captured target forward, or check the foreground window if the
-/// target is gone. False when it can't take a paste.
-pub fn focus(target: &Target) -> bool {
+/// The window a paste went to, or is about to.
+#[derive(Clone, Copy)]
+pub struct Front(HWND);
+
+/// Bring the captured target forward, or take the foreground window if the
+/// target is gone. `None` when it can't take a paste.
+pub fn focus(target: &Target) -> Option<Front> {
     if target.elevated {
-        return false;
+        return None;
     }
     let hwnd = if target.is_alive() {
         target.hwnd()
     } else {
         let fg = unsafe { GetForegroundWindow() };
         if fg.0.is_null() || is_own_window(fg) {
-            return false;
+            return None;
         }
         fg
     };
     if !target.editable && target.is_alive() {
+        return None;
+    }
+    bring_to_front(hwnd).then_some(Front(hwnd))
+}
+
+/// Send keys to `front`, unless another window has come forward since.
+fn send_to(front: Front, inputs: &[INPUT]) -> bool {
+    if !in_front(front.0) {
+        log::info!("another window came forward; nothing sent");
         return false;
     }
-    bring_to_front(hwnd)
+    let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    sent as usize == inputs.len()
 }
 
 /// Send Ctrl+V to the captured target, or the current foreground window if
-/// the target is gone. Returns whether a paste was sent.
+/// the target is gone. Returns where it went, if it was sent.
 /// `still_current` is checked right before the keystroke, so a dictation
 /// cancelled while we waited never pastes.
-pub fn paste(target: &Target, still_current: impl Fn() -> bool) -> bool {
-    if !focus(target) {
-        return false;
-    }
+pub fn paste(target: &Target, still_current: impl Fn() -> bool) -> Option<Front> {
+    let front = focus(target)?;
     wait_for_modifiers_up(Duration::from_millis(600));
     if remote_desktop(&target.exe) {
         std::thread::sleep(Duration::from_millis(400));
     }
     if !still_current() {
-        return false;
+        return None;
     }
     // Anything still held is released first.
     let mut inputs: Vec<INPUT> = MODIFIERS.iter().filter(|m| is_down(**m)).map(|m| key(*m, true)).collect();
     inputs.extend([key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)]);
-    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    sent as usize == inputs.len()
+    send_to(front, &inputs).then_some(front)
 }
 
-/// Press Enter in the foreground window, after a paste has landed.
-pub fn press_enter() -> bool {
+/// Press Enter in `front`, and never in another window.
+pub fn press_enter(front: Front, still_current: impl Fn() -> bool) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
     wait_for_modifiers_up(Duration::from_millis(600));
-    let inputs = [key(VK_RETURN, false), key(VK_RETURN, true)];
-    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    sent as usize == inputs.len()
+    still_current() && send_to(front, &[key(VK_RETURN, false), key(VK_RETURN, true)])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The desktop window is never in front, so a failure here would still
+    /// only press Enter where the user already is.
+    #[test]
+    fn enter_never_goes_to_another_window() {
+        let desktop = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+        assert!(!in_front(desktop));
+        assert!(!press_enter(Front(desktop), || true));
+    }
 
     fn registered_formats() -> Vec<(String, Option<u32>)> {
         assert!(open_clipboard(), "clipboard opened");
