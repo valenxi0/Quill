@@ -7,6 +7,7 @@ import {
   HandTap,
   Keyboard,
   Microphone,
+  MicrophoneSlash,
   PencilSimpleLine,
   Question,
   SpeakerHigh,
@@ -158,6 +159,11 @@ const volume: Setting = {
   ),
 };
 
+const muteKey = toggle("muteKey", MicrophoneSlash, "Mute me in calls while dictating", {
+  detail: "Holds F13, a key no keyboard has. In Discord, set a Push to Mute keybind to F13.",
+  words: "discord f13 friends push to mute sketch",
+});
+
 const pill: Setting = {
   label: "Recording pill",
   words: `overlay appearance meter look ${PILL_STYLES.map((s) => s.label).join(" ")}`,
@@ -284,7 +290,7 @@ const rawShortcut: Setting = {
 const livePreview = toggle("livePreview", Subtitles, "Live preview", { detail: "Shows your words in the pill as you speak. Uses more CPU.", words: "overlay" });
 const avoidBluetooth = toggle("avoidBluetoothMic", Bluetooth, "Avoid Bluetooth headset mics", { detail: "Headsets sound worse while their mic is on.", words: "microphone" });
 
-const start = [shortcut, activation, microphone, language, otherAudio, volume];
+const start = [shortcut, activation, microphone, language, otherAudio, volume, muteKey];
 const sketching = [sketch, sketchShortcut, drawKey, sketchHelp];
 const more = [speechModel, rawShortcut, livePreview, avoidBluetooth];
 export const DICTATION = [...start, pill, ...sketching, ...more];

@@ -7,6 +7,7 @@ pub mod clicks;
 pub mod hotkey;
 mod escape;
 pub mod mouse;
+pub mod mute_key;
 pub mod other_audio;
 pub mod paste;
 pub mod screen;

@@ -226,6 +226,8 @@ pub struct VoiceDictation {
     pub other_audio: OtherAudio,
     /// Volume other apps drop to, as a percent of their own, for `Lower`.
     pub lower_to_percent: u8,
+    /// Hold F13 while recording, for a call app's push-to-mute shortcut.
+    pub mute_key: bool,
     /// Parakeet listens for vocabulary terms while it recognizes. Experimental:
     /// the beam search it needs can drop words after long pauses.
     pub vocabulary_boost: bool,
@@ -337,6 +339,7 @@ impl Default for VoiceDictation {
             avoid_bluetooth_mic: true,
             other_audio: OtherAudio::Nothing,
             lower_to_percent: DEFAULT_LOWER_TO_PERCENT,
+            mute_key: false,
             vocabulary_boost: false,
             restore_clipboard: false,
             history_retention: crate::history::Retention::Day,

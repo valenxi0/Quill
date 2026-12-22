@@ -78,6 +78,7 @@ struct Session {
     vad: Option<Vad>,
     preview: Option<Preview>,
     _other_audio: Option<crate::platform::other_audio::Hold>,
+    _mute_key: Option<crate::platform::mute_key::Hold>,
 }
 
 /// Live preview state for one recording.

@@ -33,6 +33,7 @@ const defaults: VoiceDictation = {
   avoidBluetoothMic: true,
   otherAudio: "nothing",
   lowerToPercent: 20,
+  muteKey: false,
   vocabularyBoost: false,
   restoreClipboard: false,
   historyRetention: "week",

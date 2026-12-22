@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Mute me in calls while dictating, on the Dictation page. Quill holds F13 while you dictate or Sketch, so a Push to Mute keybind set to F13 (in Discord, for example) keeps your friends from hearing you prompt. Off by default.
+
 ### Changed
 
 - Settings has a new look: black glass, and five pages. Home shows your week, recent dictations and where you talk. Dictation, Writing and Settings keep rarely used options under More, which says how many you changed. With Windows' "Transparency effects" off, the window is solid black.

@@ -212,6 +212,7 @@ pub fn run() {
 pub(crate) fn before_exit() {
     platform::paste::flush_pending_restore();
     platform::other_audio::restore_all();
+    platform::mute_key::release();
     engines::gpu::release_on_exit();
 }
 

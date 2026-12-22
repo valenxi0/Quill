@@ -227,6 +227,7 @@ impl Controller {
             vad: None,
             preview,
             _other_audio: crate::platform::other_audio::hold(generation, vd.other_audio, vd.lower_to_percent),
+            _mute_key: vd.mute_key.then(crate::platform::mute_key::hold),
         });
 
         if let Some(monitor) = sketch {
