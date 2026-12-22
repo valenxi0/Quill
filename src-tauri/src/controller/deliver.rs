@@ -140,8 +140,8 @@ impl Controller {
             // Cancelled during delivery: nothing is recorded or learned.
             return;
         }
-        self.record(cfg, std::slice::from_ref(&result), &raw, &text, &metrics, release_to_paste, pasted);
-        *self.last_metrics.lock() = Some(metrics);
+        metrics.paste_ms = (release_to_paste.as_millis() as u64).saturating_sub(metrics.stop_to_clipboard_ms);
+        self.record(cfg, std::slice::from_ref(&result), &raw, &text, metrics, release_to_paste, pasted);
         self.shell.state_changed();
         self.schedule_idle_unload();
     }

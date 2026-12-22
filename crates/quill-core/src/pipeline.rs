@@ -77,6 +77,9 @@ pub struct SegmentResult {
     pub hits: Vec<Uuid>,
     /// Whether the cleaner ran on any chunk.
     pub cleaned: bool,
+    /// Cleaner calls on halves of a rejected chunk, and the time they took.
+    pub retries: usize,
+    pub retry_time: Duration,
 }
 
 impl SegmentResult {
@@ -192,7 +195,12 @@ fn clean_guarded(
     out: &mut SegmentResult,
     retries: u32,
 ) -> String {
-    let result = if Instant::now() >= deadline { Err(CleanError::TimedOut) } else { cleaner.clean(text, directive, deadline) };
+    let result = if Instant::now() >= deadline {
+        Err(CleanError::TimedOut)
+    } else {
+        out.retries += usize::from(retries < RETRIES);
+        cleaner.clean(text, directive, deadline)
+    };
     let result = match result {
         Ok(r) => r,
         Err(e) => {
@@ -205,10 +213,18 @@ fn clean_guarded(
         return strip_hesitations(&result);
     };
     match halve(text).filter(|_| retries > 0) {
-        Some((a, b)) => join(&[
-            clean_guarded(cleaner, &a, directive, itn, deadline, out, retries - 1),
-            clean_guarded(cleaner, &b, directive, itn, deadline, out, retries - 1),
-        ]),
+        Some((a, b)) => {
+            let start = Instant::now();
+            let halves = [
+                clean_guarded(cleaner, &a, directive, itn, deadline, out, retries - 1),
+                clean_guarded(cleaner, &b, directive, itn, deadline, out, retries - 1),
+            ];
+            // The first split's time covers the splits inside it.
+            if retries == RETRIES {
+                out.retry_time += start.elapsed();
+            }
+            join(&halves)
+        }
         None => {
             out.kept.push(KeptReason::Guard(why));
             text.to_string()
@@ -388,10 +404,14 @@ mod tests {
         assert_eq!(slow.0, 1, "the halves start after the deadline");
         assert_eq!(out.text, raw);
         assert_eq!(out.kept, vec![KeptReason::Cleaner(CleanError::TimedOut); 2]);
+        assert_eq!((out.retries, out.retry_time < Duration::from_millis(50)), (0, true));
         let mut slow = Slow(0);
         let out = process_segment(raw, None, &r, Some(&mut slow), None);
         assert_eq!(slow.0, 7, "within the budget every half is retried");
         assert_eq!(out.restored(), 4);
+        assert_eq!(out.retries, 6);
+        // Six calls of 50 ms, the nested ones counted once.
+        assert!((300..600).contains(&out.retry_time.as_millis()), "{:?}", out.retry_time);
     }
 
     #[test]

@@ -325,7 +325,7 @@ impl Controller {
         if let Some(range) = s.segmenter.last_piece(&samples, speech.as_ref()) {
             let _ = s.worker.send(Job::Segment(samples[range].to_vec()));
         }
-        let _ = s.worker.send(Job::Finish { stopped, audio_seconds, rms_dbfs: rms_dbfs(&samples) });
+        let _ = s.worker.send(Job::Finish { stopped, stop: stopped.elapsed(), audio_seconds, rms_dbfs: rms_dbfs(&samples) });
     }
 
     pub fn discard(self: &Arc<Self>) {

@@ -76,7 +76,7 @@ impl Controller {
             return;
         }
         let seconds = samples.len() as f64 / SAMPLE_RATE as f64;
-        let mut metrics = Metrics { audio_seconds: seconds, ..Default::default() };
+        let mut metrics = Metrics { audio_seconds: seconds, sketch: true, ..Default::default() };
         // Marks, clicks and settled screen changes, cut down to the
         // screenshots worth sending.
         let moments = qs::pick(capture.moments, seconds);
@@ -221,8 +221,8 @@ impl Controller {
         }
         // History and stats get what was said; nothing is learned from a
         // Sketch's field.
-        self.record(cfg, &results, &raw, &body, &metrics, release_to_paste, false);
-        *self.last_metrics.lock() = Some(metrics);
+        metrics.paste_ms = (release_to_paste.as_millis() as u64).saturating_sub(metrics.stop_to_clipboard_ms);
+        self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
         self.shell.state_changed();
         self.schedule_idle_unload();
     }

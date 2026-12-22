@@ -22,7 +22,7 @@ export function PrivacyTab({ ctx }: { ctx: Ctx }) {
           <CardHeader
             icon={<ChartBar size={19} />}
             title="Keep insights"
-            detail="Counts only: words, seconds, and the app you dictated into. Insights never keep your words."
+            detail="Counts only: words, seconds, how long each step took, and the app you dictated into. Insights never keep your words."
             right={<Switch label="Keep insights" checked={vd.insightsEnabled} onChange={(v) => ctx.saveVd({ insightsEnabled: v })} />}
           />
           <Divider />

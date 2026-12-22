@@ -13,7 +13,7 @@ use quill_core::state::Phase;
 use quill_core::text::finish::join_seams;
 use quill_core::text::vocabulary::for_app;
 
-use crate::engines::{EngineHost, TranscribeRequest};
+use crate::engines::{Access, EngineHost, TranscribeRequest};
 
 use super::{Controller, Heard, Job, Metrics, SessionConfig};
 
@@ -47,8 +47,10 @@ impl Controller {
                                 Err(e) => failure = Some(e),
                             }
                         }
-                        Job::Finish { stopped, audio_seconds, rms_dbfs } => {
+                        Job::Finish { stopped, stop, audio_seconds, rms_dbfs } => {
                             metrics.audio_seconds = audio_seconds;
+                            metrics.stop_ms = ms(stop);
+                            metrics.recognized_ms = ms(stopped.elapsed());
                             if let Some(e) = failure.take() {
                                 me.fail_session(cfg.generation, e);
                                 return;
@@ -76,7 +78,7 @@ impl Controller {
         let min_seconds = if info.recognizer == Recognizer::Whisper { 1.1 } else { 1.0 };
 
         let start = Instant::now();
-        let (result, cold) = self
+        let (result, access) = self
             .engines
             .with_recognizer(cfg.engine, |e| {
                 if info.recognizer == Recognizer::Cohere {
@@ -95,14 +97,10 @@ impl Controller {
             })
             .map_err(|message| DictationError::ModelLoadFailed { message })?;
         let transcript = result.map_err(|message| DictationError::RecognitionFailed { message })?;
-        let elapsed = start.elapsed();
-        if let Some(c) = cold {
-            metrics.cold_start = true;
-            metrics.model_load_ms = Some(metrics.model_load_ms.unwrap_or(0) + c.as_millis() as u64);
-            metrics.transcription_ms += (elapsed - c).as_millis() as u64;
-        } else {
-            metrics.transcription_ms += elapsed.as_millis() as u64;
-        }
+        add_access(metrics, access);
+        metrics.last_piece_ms = ms(start.elapsed().saturating_sub(access.total()));
+        metrics.transcription_ms += metrics.last_piece_ms;
+        metrics.pieces += 1;
         metrics.accelerator = self.engines.accelerator(cfg.engine).unwrap_or_default();
         if !self.is_current(cfg.generation) {
             return Err(DictationError::Cancelled);
@@ -121,13 +119,13 @@ impl Controller {
         let first = languages.next().flatten();
         let language = first.filter(|l| languages.all(|o| o == Some(*l)));
         if info.has_cleanup && cfg.recipe.directive.is_some() && quill_core::langid::is_english(&raw, language) {
-            if let Ok(((), Some(load))) = self.engines.with_cleaner(|_| ()) {
-                metrics.cold_start = true;
-                metrics.model_load_ms = Some(metrics.model_load_ms.unwrap_or(0) + load.as_millis() as u64);
+            if let Ok((accelerator, access)) = self.engines.with_cleaner(|c| c.accelerator()) {
+                add_access(metrics, access);
+                metrics.cleanup_accelerator = accelerator;
             }
         }
         let post_start = Instant::now();
-        let mut cleaner = HostCleaner { controller: self, generation: cfg.generation, time: Duration::ZERO, cold: None };
+        let mut cleaner = HostCleaner { controller: self, generation: cfg.generation, time: Duration::ZERO, calls: 0, access: Access::default() };
         let result = process_segment(
             &raw,
             language,
@@ -135,13 +133,13 @@ impl Controller {
             if info.has_cleanup { Some(&mut cleaner as &mut dyn Cleaner) } else { None },
             self.itn.as_deref(),
         );
-        let cleanup = cleaner.time;
-        if let Some(c) = cleaner.cold {
-            metrics.cold_start = true;
-            metrics.model_load_ms = Some(metrics.model_load_ms.unwrap_or(0) + c.as_millis() as u64);
-        }
-        metrics.cleanup_ms += cleanup.as_millis() as u64;
-        metrics.post_processing_ms += post_start.elapsed().saturating_sub(cleanup).as_millis() as u64;
+        let (cleanup, access) = (cleaner.time, cleaner.access);
+        add_access(metrics, access);
+        metrics.cleanup_ms += ms(cleanup);
+        metrics.cleanup_calls += cleaner.calls;
+        metrics.retries += result.retries;
+        metrics.retry_ms += ms(result.retry_time);
+        metrics.post_processing_ms += ms(post_start.elapsed().saturating_sub(cleanup + access.total()));
         metrics.cleanup_fallbacks += result.fallbacks();
         metrics.guard_restores += result.restored();
         result
@@ -179,6 +177,18 @@ impl Controller {
     }
 }
 
+fn ms(d: Duration) -> u64 {
+    d.as_millis() as u64
+}
+
+fn add_access(metrics: &mut Metrics, access: Access) {
+    metrics.model_wait_ms += ms(access.waited);
+    if let Some(load) = access.loaded {
+        metrics.cold_start = true;
+        metrics.model_load_ms = Some(metrics.model_load_ms.unwrap_or(0) + ms(load));
+    }
+}
+
 /// S1-mini for a redo, outside any dictation.
 struct EngineCleaner<'a> {
     engines: &'a EngineHost,
@@ -195,7 +205,8 @@ struct HostCleaner<'a> {
     controller: &'a Arc<Controller>,
     generation: u64,
     time: Duration,
-    cold: Option<Duration>,
+    calls: usize,
+    access: Access,
 }
 
 impl Cleaner for HostCleaner<'_> {
@@ -207,14 +218,14 @@ impl Cleaner for HostCleaner<'_> {
         let start = Instant::now();
         let result = self.controller.engines.with_cleaner(|c| c.clean(text, directive, deadline));
         let elapsed = start.elapsed();
+        self.calls += 1;
         match result {
-            Ok((r, cold)) => {
-                if let Some(c) = cold {
-                    self.cold = Some(self.cold.unwrap_or_default() + c);
-                    self.time += elapsed.saturating_sub(c);
-                } else {
-                    self.time += elapsed;
+            Ok((r, access)) => {
+                self.access.waited += access.waited;
+                if let Some(load) = access.loaded {
+                    self.access.loaded = Some(self.access.loaded.unwrap_or_default() + load);
                 }
+                self.time += elapsed.saturating_sub(access.total());
                 r
             }
             Err(e) => {

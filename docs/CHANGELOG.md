@@ -5,6 +5,7 @@
 ### Changed
 
 - Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
+- "Keep insights" also records how long each step of a dictation took: loading, recognition, cleanup, retries, and pasting, and whether the GPU was used. It stays on your PC and never includes your words.
 
 ## [0.3.2] - 2026-11-11
 

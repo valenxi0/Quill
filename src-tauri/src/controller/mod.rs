@@ -25,6 +25,7 @@ use quill_core::pipeline::Recipe;
 use quill_core::segments::{EarlySegmenter, SAMPLE_RATE};
 use quill_core::settings::CleanupLevel;
 use quill_core::state::{Activation, Binding, Phase};
+use quill_core::stats::Metrics;
 use quill_core::text::continuation::LastPaste;
 use quill_core::text::numbers::Itn;
 use serde::Serialize;
@@ -54,21 +55,6 @@ impl Default for DictationView {
     fn default() -> Self {
         Self { phase: Phase::Idle, outcome: None, error_title: None, error_detail: None, context: AppContext::General }
     }
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Metrics {
-    pub audio_seconds: f64,
-    pub model_load_ms: Option<u64>,
-    pub transcription_ms: u64,
-    pub cleanup_ms: u64,
-    pub post_processing_ms: u64,
-    pub stop_to_clipboard_ms: u64,
-    pub cold_start: bool,
-    pub accelerator: String,
-    pub cleanup_fallbacks: usize,
-    pub guard_restores: usize,
 }
 
 struct Session {
@@ -107,7 +93,7 @@ struct Heard {
 
 enum Job {
     Segment(Vec<f32>),
-    Finish { stopped: Instant, audio_seconds: f64, rms_dbfs: f32 },
+    Finish { stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
     Sketch { samples: Vec<f32>, speech: Option<SpeechMap>, session: Arc<crate::sketch::Session>, stopped: Instant },
 }
 

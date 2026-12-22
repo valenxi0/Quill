@@ -51,6 +51,23 @@ pub trait TextCleaner: Send {
     fn is_loaded(&self) -> bool;
     fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError>;
     fn unload(&mut self);
+    /// "Vulkan" or "CPU", once loaded.
+    fn accelerator(&self) -> String;
+}
+
+/// What getting hold of an engine cost, apart from using it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Access {
+    /// Blocked on another user of the engine, such as the warm-up loading it.
+    pub waited: Duration,
+    /// This call loaded the engine.
+    pub loaded: Option<Duration>,
+}
+
+impl Access {
+    pub fn total(&self) -> Duration {
+        self.waited + self.loaded.unwrap_or_default()
+    }
 }
 
 /// Unload engines after this long without a dictation.
@@ -136,20 +153,21 @@ impl EngineHost {
         self.recognizers.lock().entry(engine).or_insert_with(|| Arc::new(Mutex::new(None))).clone()
     }
 
-    /// Run `f` with the engine loaded. Returns the result and the load time
-    /// if this call did a cold load.
+    /// Run `f` with the engine loaded. Returns the result and what getting
+    /// the engine cost.
     pub fn with_recognizer<R>(
         &self,
         engine: EngineId,
         f: impl FnOnce(&mut dyn SpeechEngine) -> R,
-    ) -> Result<(R, Option<Duration>), String> {
+    ) -> Result<(R, Access), String> {
         let slot = self.slot(engine);
+        let asked = Instant::now();
         let mut guard = slot.lock();
+        let mut access = Access { waited: asked.elapsed(), loaded: None };
         if guard.is_none() {
             *guard = Some(self.create(engine)?);
         }
         let e = guard.as_mut().expect("just created");
-        let mut cold = None;
         if !e.is_loaded() {
             self.loading.lock().insert(engine);
             let start = Instant::now();
@@ -159,11 +177,11 @@ impl EngineHost {
                 self.loaded.lock().remove(&engine);
             }
             result?;
-            cold = Some(start.elapsed());
+            access.loaded = Some(start.elapsed());
             self.loaded.lock().insert(engine);
         }
         *self.last_used.lock() = Instant::now();
-        Ok((f(e.as_mut()), cold))
+        Ok((f(e.as_mut()), access))
     }
 
     pub fn recognizer_loaded(&self, engine: EngineId) -> bool {
@@ -189,20 +207,21 @@ impl EngineHost {
         }
     }
 
-    pub fn with_cleaner<R>(&self, f: impl FnOnce(&mut dyn TextCleaner) -> R) -> Result<(R, Option<Duration>), String> {
+    pub fn with_cleaner<R>(&self, f: impl FnOnce(&mut dyn TextCleaner) -> R) -> Result<(R, Access), String> {
+        let asked = Instant::now();
         let mut guard = self.cleaner.lock();
+        let mut access = Access { waited: asked.elapsed(), loaded: None };
         if guard.is_none() {
             *guard = Some(self.create_cleaner()?);
         }
         let c = guard.as_mut().expect("just created");
-        let mut cold = None;
         if !c.is_loaded() {
             let start = Instant::now();
             c.load()?;
-            cold = Some(start.elapsed());
+            access.loaded = Some(start.elapsed());
         }
         *self.last_used.lock() = Instant::now();
-        Ok((f(c.as_mut()), cold))
+        Ok((f(c.as_mut()), access))
     }
 
     /// Load everything `engine` needs.
@@ -266,3 +285,27 @@ impl EngineHost {
 
 #[cfg(all(test, feature = "llama"))]
 mod cleanup_eval;
+
+#[cfg(all(test, feature = "sherpa"))]
+mod tests {
+    use super::*;
+
+    /// Releasing while the warm-up still loads the model is a wait, not a
+    /// slow recognition.
+    #[test]
+    #[ignore = "needs the installed Parakeet weights"]
+    fn waiting_for_the_warm_up_is_told_apart_from_loading() {
+        let models = ModelManager::new(crate::paths::models_dir(), || {});
+        let host = EngineHost::new(models, crate::platform::system::inference_threads());
+        let warm = host.clone();
+        let warm = std::thread::spawn(move || warm.with_recognizer(EngineId::ParakeetS1, |_| ()).unwrap().1);
+        while !host.is_loading(EngineId::ParakeetS1) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ((), waiting) = host.with_recognizer(EngineId::ParakeetS1, |_| ()).unwrap();
+        let loading = warm.join().unwrap();
+        println!("warm-up {loading:?}, dictation {waiting:?}");
+        assert!(loading.loaded.is_some() && waiting.loaded.is_none());
+        assert!(waiting.waited > Duration::from_millis(100));
+    }
+}

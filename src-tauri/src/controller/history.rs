@@ -5,11 +5,11 @@ use std::time::Duration;
 use quill_core::corrections::{diff, Anchor, CorrectionPair};
 use quill_core::history::HistoryEntry;
 use quill_core::pipeline::{cleanup_note, SegmentResult};
-use quill_core::stats::Session as StatSession;
+use quill_core::stats::{Metrics, Session as StatSession};
 
 use crate::platform::uia;
 
-use super::{Controller, Metrics, SessionConfig};
+use super::{Controller, SessionConfig};
 
 impl Controller {
     #[allow(clippy::too_many_arguments)]
@@ -19,10 +19,13 @@ impl Controller {
         results: &[SegmentResult],
         raw: &str,
         text: &str,
-        metrics: &Metrics,
+        mut metrics: Metrics,
         release_to_paste: Duration,
         pasted: bool,
     ) {
+        metrics.at = Some(chrono::Utc::now());
+        metrics.release_to_paste_ms = release_to_paste.as_millis() as u64;
+        *self.last_metrics.lock() = Some(metrics.clone());
         let settings = self.stores.settings.get();
         let vd = &settings.voice_dictation;
         let app_name = if cfg.target.app_name.is_empty() { "Unknown app".to_string() } else { cfg.target.app_name.clone() };
@@ -60,6 +63,7 @@ impl Controller {
                     app_icon: icon.as_deref(),
                     hits: &hits,
                     latency,
+                    steps: metrics,
                 })
             });
         }

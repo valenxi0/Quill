@@ -119,6 +119,10 @@ Measured 2026-12-22 against another app's transcripts, which are a reference and
 
 The accuracy differences are small enough to be chance; read them as "no worse".
 
+### Step timings
+
+With "Keep insights" on, `stats.json` keeps the steps of the latest 200 dictations under `steps`: audio length, model load and wait, recognition, cleanup, retries, paste, and which hardware ran each model. They stay on the PC and hold no words. `modelLoadMs` is a load this dictation did itself; `modelWaitMs` is time blocked on another load, such as the warm-up started by the shortcut. `recognizedMs`, `stopToClipboardMs` and `releaseToPasteMs` count from release; the others are durations.
+
 ### Parakeet hotwords
 
 With Vocabulary, "Listen for these terms" on (`vocabularyBoost`, off by default), Parakeet gets the dictation's vocabulary terms as sherpa-onnx hotwords. Terms for the target app come first (Whisper keeps entry order, since it drops the start of a long prompt), terms with characters the model cannot spell are dropped, and at most 26 are passed, the largest list measured. Hotwords need modified beam search, so while the switch is on and any vocabulary term is active, Parakeet is rebuilt for beam search on its next use and stays that way until the switch goes off or the idle unload. That holds for every app, including apps where no term applies: one decision for all apps avoids rebuilding the recognizer when you move between them. With the switch off it never leaves greedy search. If hotwords cannot start (no ASCII path to `bpe.vocab`, or beam search fails to load), Parakeet stays greedy and the Vocabulary page shows "Not available on this PC".

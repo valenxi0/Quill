@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -11,6 +11,7 @@ use crate::text::tokens::word_count;
 
 pub const TYPING_WPM: f64 = 40.0;
 const MAX_LATENCIES: usize = 200;
+const MAX_STEPS: usize = 200;
 
 pub fn filler_count(text: &str) -> u64 {
     text.split_whitespace()
@@ -42,6 +43,50 @@ pub struct AppStats {
     pub icon: Option<String>,
 }
 
+/// Where the time of one dictation went. Times and counts only, never text.
+///
+/// After release, in order: `stop_ms`, then recognition of what is left until
+/// `recognized_ms`, cleanup and formatting until `stop_to_clipboard_ms`, then
+/// `paste_ms`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Metrics {
+    pub at: Option<DateTime<Utc>>,
+    pub audio_seconds: f64,
+    pub words: u64,
+    /// A Sketch, whose total includes drawing and pasting screenshots.
+    pub sketch: bool,
+    /// Loading models inside this dictation.
+    pub model_load_ms: Option<u64>,
+    /// Waiting for an engine something else held: the warm-up that starts
+    /// with the recording and may still be loading it, or a live preview.
+    pub model_wait_ms: u64,
+    pub cold_start: bool,
+    /// From release until the last audio is on its way to the recognizer.
+    pub stop_ms: u64,
+    /// Every piece, including those recognized while you were still talking.
+    pub transcription_ms: u64,
+    pub pieces: usize,
+    pub last_piece_ms: u64,
+    /// From release until everything is recognized.
+    pub recognized_ms: u64,
+    /// What recognition and cleanup ran on, such as "Vulkan" or "CPU".
+    pub accelerator: String,
+    pub cleanup_accelerator: String,
+    /// Every S1-mini call, retries included.
+    pub cleanup_ms: u64,
+    pub cleanup_calls: usize,
+    /// Calls made again on halves the cleanup guard rejected.
+    pub retries: usize,
+    pub retry_ms: u64,
+    pub cleanup_fallbacks: usize,
+    pub guard_restores: usize,
+    pub post_processing_ms: u64,
+    pub stop_to_clipboard_ms: u64,
+    pub paste_ms: u64,
+    pub release_to_paste_ms: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Stats {
@@ -53,6 +98,8 @@ pub struct Stats {
     pub dictionary_hits: HashMap<Uuid, u64>,
     /// Release-to-paste seconds, newest last.
     pub latencies: VecDeque<f64>,
+    /// Step times of the latest dictations, newest last, cold starts included.
+    pub steps: VecDeque<Metrics>,
     pub since: Option<NaiveDate>,
 }
 
@@ -67,6 +114,7 @@ pub struct Session<'a> {
     pub app_icon: Option<&'a str>,
     pub hits: &'a [Uuid],
     pub latency: Option<f64>,
+    pub steps: Metrics,
 }
 
 fn day_key(d: NaiveDate) -> String {
@@ -102,6 +150,10 @@ impl Stats {
             while self.latencies.len() > MAX_LATENCIES {
                 self.latencies.pop_front();
             }
+        }
+        self.steps.push_back(Metrics { words, ..s.steps });
+        while self.steps.len() > MAX_STEPS {
+            self.steps.pop_front();
         }
         self.since = Some(self.since.map_or(s.date, |d| d.min(s.date)));
     }
@@ -276,7 +328,30 @@ mod tests {
             app_icon: None,
             hits: &[],
             latency: Some(latency),
+            steps: Metrics { transcription_ms: 40, ..Default::default() },
         }
+    }
+
+    #[test]
+    fn keeps_the_latest_step_times() {
+        let mut s = Stats::default();
+        for _ in 0..201 {
+            s.record(session("2026-09-21", "um a b", "a b", 2.0, 0.3));
+        }
+        assert_eq!(s.steps.len(), 200);
+        assert_eq!((s.steps[0].words, s.steps[0].transcription_ms), (2, 40));
+        let saved = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Stats>(&saved).unwrap(), s);
+    }
+
+    #[test]
+    fn stats_saved_before_step_times_still_load() {
+        let old = r#"{"days":{"2026-09-21":{"words":2,"seconds":1.5,"sessions":1}},"months":{},"fillersRemoved":3,
+            "dictionaryHits":{},"latencies":[0.5,1.25],"since":"2026-09-21"}"#;
+        let s: Stats = serde_json::from_str(old).unwrap();
+        assert_eq!((s.latencies.len(), s.fillers_removed, s.steps.len()), (2, 3, 0));
+        let partial: Metrics = serde_json::from_str(r#"{"cleanupMs":90,"laterField":1}"#).unwrap();
+        assert_eq!(partial.cleanup_ms, 90);
     }
 
     #[test]

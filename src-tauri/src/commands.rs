@@ -416,7 +416,7 @@ pub fn pill_style(q: Q) -> PillStyle {
 }
 
 #[tauri::command]
-pub fn last_metrics(q: Q) -> Option<crate::controller::Metrics> {
+pub fn last_metrics(q: Q) -> Option<quill_core::stats::Metrics> {
     q.controller.last_metrics.lock().clone()
 }
 

@@ -15,6 +15,7 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{AddBos, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::{list_llama_ggml_backend_devices, LlamaBackendDeviceType};
 use quill_core::text::directive::Directive;
 use quill_core::pipeline::{cleanup_budget, CleanError};
 use quill_core::text::finish::tidy_s1;
@@ -60,6 +61,7 @@ struct Loaded {
     ctx: LlamaContext<'static>,
     model: Box<LlamaModel>,
     prefix_len: usize,
+    on_gpu: bool,
 }
 
 pub struct S1Mini {
@@ -81,6 +83,14 @@ impl S1Mini {
         let params = LlamaModelParams::default().with_n_gpu_layers(if gpu { 999 } else { 0 });
         LlamaModel::load_from_file(backend()?, &self.path, &params).map(Box::new).map_err(|e| e.to_string())
     }
+}
+
+/// Whether llama.cpp found a GPU to put the layers on. Without one it loads
+/// on the CPU and reports nothing.
+fn has_gpu() -> bool {
+    list_llama_ggml_backend_devices()
+        .iter()
+        .any(|d| matches!(d.device_type, LlamaBackendDeviceType::Gpu | LlamaBackendDeviceType::IntegratedGpu))
 }
 
 fn failed(e: impl ToString) -> CleanError {
@@ -112,11 +122,11 @@ impl TextCleaner for S1Mini {
         }
         let _start = gpu::start("S1-mini");
         let gpu_wanted = gpu::use_gpu();
-        let model = match self.load_model(gpu_wanted) {
-            Ok(m) => m,
+        let (model, on_gpu) = match self.load_model(gpu_wanted) {
+            Ok(m) => (m, gpu_wanted && has_gpu()),
             Err(e) if gpu_wanted => {
                 log::warn!("S1-mini GPU load failed ({e}); using the CPU");
-                self.load_model(false)?
+                (self.load_model(false)?, false)
             }
             Err(e) => return Err(e),
         };
@@ -132,7 +142,7 @@ impl TextCleaner for S1Mini {
         // Prime the prefix.
         let prefix = model.str_to_token(SYSTEM, AddBos::Never).map_err(|e| e.to_string())?;
         decode_tokens(&mut ctx, &prefix, 0)?;
-        self.loaded = Some(Loaded { ctx, model, prefix_len: prefix.len() });
+        self.loaded = Some(Loaded { ctx, model, prefix_len: prefix.len(), on_gpu });
         // Warm the generation path once.
         let _ = self.clean("okay so this is a test", Directive::default(), Instant::now() + cleanup_budget(6));
         Ok(())
@@ -193,6 +203,14 @@ impl TextCleaner for S1Mini {
 
     fn unload(&mut self) {
         self.loaded = None;
+    }
+
+    fn accelerator(&self) -> String {
+        match &self.loaded {
+            Some(l) if l.on_gpu => "Vulkan".into(),
+            Some(_) => "CPU".into(),
+            None => String::new(),
+        }
     }
 }
 
