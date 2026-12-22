@@ -91,6 +91,7 @@ export interface VoiceDictation {
   lowerToPercent: number;
   /** Hold F13 while recording, for a call app's push-to-mute. */
   muteKey: boolean;
+  gpuFirst: boolean;
   vocabularyBoost: boolean;
   /** Put the previous clipboard back after a paste. */
   restoreClipboard: boolean;

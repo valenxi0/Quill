@@ -169,6 +169,7 @@ impl Controller {
         let vocabulary = for_app(&vd.vocabulary, &target.exe);
         let terms = if info.recognizer == Recognizer::Parakeet { app_terms_first(&vocabulary) } else { vocabulary_terms(&vocabulary) };
         self.engines.set_hotwords(vd.wants_hotwords());
+        crate::engines::gpu::set_goes_first(vd.gpu_first);
         let protected = protected_terms(&vocabulary);
         let level = if raw { CleanupLevel::Verbatim } else { level_for_app(vd.cleanup_level, &vd.app_styles, &target.exe) };
         let recipe = Recipe {

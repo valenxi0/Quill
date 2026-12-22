@@ -228,6 +228,8 @@ pub struct VoiceDictation {
     pub lower_to_percent: u8,
     /// Hold F13 while recording, for a call app's push-to-mute shortcut.
     pub mute_key: bool,
+    /// S1-mini goes ahead of a game on the GPU.
+    pub gpu_first: bool,
     /// Parakeet listens for vocabulary terms while it recognizes. Experimental:
     /// the beam search it needs can drop words after long pauses.
     pub vocabulary_boost: bool,
@@ -340,6 +342,7 @@ impl Default for VoiceDictation {
             other_audio: OtherAudio::Nothing,
             lower_to_percent: DEFAULT_LOWER_TO_PERCENT,
             mute_key: false,
+            gpu_first: false,
             vocabulary_boost: false,
             restore_clipboard: false,
             history_retention: crate::history::Retention::Day,

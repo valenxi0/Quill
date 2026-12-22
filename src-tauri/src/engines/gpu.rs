@@ -6,10 +6,14 @@
 
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use quill_core::gpu::{gpu_crashed, GpuChoice, GpuMarker};
+
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Threading::GetCurrentProcess;
 
 use crate::paths;
 
@@ -170,9 +174,72 @@ impl Drop for GpuStart {
     }
 }
 
+#[link(name = "gdi32")]
+extern "system" {
+    fn D3DKMTSetProcessSchedulingPriorityClass(process: HANDLE, class: i32) -> i32;
+}
+
+const GPU_NORMAL: i32 = 2;
+/// Classes in between made no difference under a game.
+const GPU_REALTIME: i32 = 5;
+
+static GOES_FIRST: AtomicBool = AtomicBool::new(false);
+
+pub fn set_goes_first(on: bool) {
+    GOES_FIRST.store(on, Relaxed);
+}
+
+/// Quill's GPU work goes ahead of every other app's until this is dropped.
+pub struct First;
+
+/// `None` when the setting is off or Windows refuses. It is off by default:
+/// with hardware GPU scheduling on, NVIDIA's video encoder can hang next to a
+/// realtime process. OBS avoids the class for that reason.
+pub fn go_first() -> Option<First> {
+    if !GOES_FIRST.load(Relaxed) {
+        return None;
+    }
+    let status = unsafe { D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), GPU_REALTIME) };
+    if status != 0 {
+        log::warn!("Windows refused GPU priority: {status:#x}");
+        return None;
+    }
+    Some(First)
+}
+
+impl Drop for First {
+    fn drop(&mut self) {
+        unsafe { D3DKMTSetProcessSchedulingPriorityClass(GetCurrentProcess(), GPU_NORMAL) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn D3DKMTGetProcessSchedulingPriorityClass(process: HANDLE, class: *mut i32) -> i32;
+    }
+
+    fn gpu_class() -> i32 {
+        let mut class = -1;
+        unsafe { D3DKMTGetProcessSchedulingPriorityClass(GetCurrentProcess(), &mut class) };
+        class
+    }
+
+    #[test]
+    fn goes_first_only_when_switched_on_and_only_for_one_clean() {
+        assert!(go_first().is_none());
+        set_goes_first(true);
+        if let Some(first) = go_first() {
+            assert_eq!(gpu_class(), GPU_REALTIME);
+            drop(first);
+            assert_eq!(gpu_class(), GPU_NORMAL);
+        }
+        set_goes_first(false);
+        assert!(go_first().is_none());
+    }
 
     struct TempMarker(Marker);
 

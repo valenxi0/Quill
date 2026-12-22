@@ -34,6 +34,7 @@ const defaults: VoiceDictation = {
   otherAudio: "nothing",
   lowerToPercent: 20,
   muteKey: false,
+  gpuFirst: false,
   vocabularyBoost: false,
   restoreClipboard: false,
   historyRetention: "week",

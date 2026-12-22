@@ -80,6 +80,10 @@ impl Access {
 /// Unload engines after this long without a dictation.
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
 
+/// Parakeet and S1-mini split each step between their threads and wait for the
+/// last one. On every core, one busy core holds up the whole step.
+const SHARED_CORES: usize = 4;
+
 type Shared<T> = Arc<Mutex<Option<Box<T>>>>;
 
 /// Owns engine instances. Each sits behind its own mutex, so a warm-up and a
@@ -87,6 +91,8 @@ type Shared<T> = Arc<Mutex<Option<Box<T>>>>;
 pub struct EngineHost {
     models: Arc<ModelManager>,
     pub threads: usize,
+    /// For Parakeet and S1-mini.
+    few_threads: usize,
     recognizers: Mutex<HashMap<EngineId, Shared<dyn SpeechEngine>>>,
     cleaner: Shared<dyn TextCleaner>,
     last_used: Mutex<Instant>,
@@ -104,9 +110,14 @@ pub struct Hotwords {
 
 impl EngineHost {
     pub fn new(models: Arc<ModelManager>, threads: usize) -> Arc<Self> {
+        Self::with_few_threads(models, threads, threads.min(SHARED_CORES))
+    }
+
+    pub fn with_few_threads(models: Arc<ModelManager>, threads: usize, few_threads: usize) -> Arc<Self> {
         Arc::new(Self {
             models,
             threads,
+            few_threads,
             recognizers: Mutex::new(HashMap::new()),
             cleaner: Arc::new(Mutex::new(None)),
             last_used: Mutex::new(Instant::now()),
@@ -135,7 +146,7 @@ impl EngineHost {
 
     fn create(&self, engine: EngineId) -> Result<Box<dyn SpeechEngine>, String> {
         let m = &self.models;
-        let _ = (m, self.threads);
+        let _ = (m, self.threads, self.few_threads);
         match engine {
             #[cfg(feature = "whisper")]
             EngineId::WhisperTiny => Ok(Box::new(whisper::Whisper::new(m.weights(AssetId::WhisperTinyEnglish), self.threads, false))),
@@ -144,7 +155,7 @@ impl EngineHost {
             #[cfg(feature = "whisper")]
             EngineId::WhisperTurbo => Ok(Box::new(whisper::Whisper::new(m.weights(AssetId::WhisperLargeV3Turbo), self.threads, true))),
             #[cfg(feature = "sherpa")]
-            EngineId::ParakeetS1 => Ok(Box::new(sherpa::Parakeet::new(m.dir(AssetId::ParakeetTdt06bV3), self.threads, self.hotwords.clone()))),
+            EngineId::ParakeetS1 => Ok(Box::new(sherpa::Parakeet::new(m.dir(AssetId::ParakeetTdt06bV3), self.few_threads, self.hotwords.clone()))),
             #[cfg(feature = "sherpa")]
             EngineId::CohereTranscribe => Ok(Box::new(sherpa::Cohere::new(m.dir(AssetId::CohereTranscribe), self.threads))),
             #[allow(unreachable_patterns)]
@@ -202,7 +213,7 @@ impl EngineHost {
     fn create_cleaner(&self) -> Result<Box<dyn TextCleaner>, String> {
         #[cfg(feature = "llama")]
         {
-            Ok(Box::new(s1::S1Mini::new(self.models.weights(AssetId::S1Mini), self.threads)))
+            Ok(Box::new(s1::S1Mini::new(self.models.weights(AssetId::S1Mini), self.few_threads)))
         }
         #[cfg(not(feature = "llama"))]
         {

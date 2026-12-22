@@ -57,7 +57,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let dir = PathBuf::from(it.next().ok_or("usage: --segments <dir> [--windows min/search,…] [--limit N] [--threads N] [--shard i/n]")?);
     let mut windows = vec![(EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS)];
     let mut limit = usize::MAX;
-    let mut threads = crate::platform::system::inference_threads();
+    let threads = crate::platform::system::inference_threads();
+    let mut few_threads = None;
     let mut shard = (0usize, 1usize);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -70,7 +71,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .ok_or("--windows needs min/search,…")?;
             }
             "--limit" => limit = it.next().and_then(|n| n.parse().ok()).ok_or("--limit needs a number")?,
-            "--threads" => threads = it.next().and_then(|n| n.parse().ok()).ok_or("--threads needs a number")?,
+            "--threads" => few_threads = Some(it.next().and_then(|n| n.parse().ok()).ok_or("--threads needs a number")?),
             "--shard" => {
                 shard = it
                     .next()
@@ -87,7 +88,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let step = clips.len().div_ceil(limit).max(1);
     let clips: Vec<_> = clips.into_iter().step_by(step).skip(shard.0).step_by(shard.1).collect();
 
-    let host = EngineHost::new(ModelManager::new(crate::paths::models_dir(), || {}), threads);
+    let models = ModelManager::new(crate::paths::models_dir(), || {});
+    let host = match few_threads {
+        Some(n) => EngineHost::with_few_threads(models, threads, n),
+        None => EngineHost::new(models, threads),
+    };
     host.with_recognizer(EngineId::ParakeetS1, |_| ())?;
     let request = TranscribeRequest::default();
 

@@ -54,6 +54,15 @@ pub fn microphone_permission() -> MicPermission {
     }
 }
 
+/// Recognition and cleanup go ahead of ordinary background work. Quill does
+/// nothing between dictations, so other apps only notice while text is due.
+pub fn raise_priority() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
+    if let Err(e) = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } {
+        log::warn!("could not raise the process priority: {e}");
+    }
+}
+
 /// Performance cores on hybrid CPUs, physical cores otherwise, clamped 2..8.
 pub fn inference_threads() -> usize {
     let classes = core_efficiency_classes();

@@ -69,7 +69,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         for (t, text) in texts.iter().enumerate() {
             for turn in 0..ways.len() {
                 let w = (turn + pass + t) % ways.len();
-                s1.gpu_lookup = ways[w];
+                s1.lookup = ways[w];
                 let deadline = Instant::now() + cleanup_budget(text.split_whitespace().count());
                 let start = Instant::now();
                 let out = s1.clean(text, Directive::default(), deadline).map_err(|e| e.to_string())?;

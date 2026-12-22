@@ -11,7 +11,8 @@
 - Settings has a new look: black-tinted glass that shows a blur of what is behind it, and five pages. Home shows your week, recent dictations and where you talk. Dictation, Writing and Settings keep rarely used options under More, which says how many you changed. With Windows' "Transparency effects" off, the window is solid black.
 - Ctrl+K searches every setting and shows its control in the results, so you can change it there.
 - Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
-- Cleanup is up to about twice as fast on a GPU, most of all for long dictations. S1-mini writes the same text; Quill checks several words at a time instead of one.
+- Cleanup is up to about twice as fast on a GPU, most of all for long dictations. S1-mini writes the same text; Quill checks several words at a time instead of one. Without a GPU, cleanup is about three times as fast, and a few texts come out worded differently.
+- Quill keeps up better while a game or another heavy app runs. Recognition and cleanup use at most four processor cores, so one busy core no longer holds them up, and Windows runs Quill slightly ahead of other apps.
 - Vocabulary also catches words that sound like a term, such as "graphina" for Grafana, in English. Words in the dictionary are left alone.
 - The first dictation after Quill starts is quicker. Quill loads its models at launch instead of when you first speak, and loads both at once. They still unload after 10 minutes without a dictation.
 - "Keep insights" also records how long each step of a dictation took: loading, recognition, cleanup, retries, and pasting, and whether the GPU was used. It stays on your PC and never includes your words.

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   Bluetooth,
+  GameController,
   Hand,
   HandTap,
   Keyboard,
@@ -289,10 +290,11 @@ const rawShortcut: Setting = {
 
 const livePreview = toggle("livePreview", Subtitles, "Live preview", { detail: "Shows your words in the pill as you speak. Uses more CPU.", words: "overlay" });
 const avoidBluetooth = toggle("avoidBluetoothMic", Bluetooth, "Avoid Bluetooth headset mics", { detail: "Headsets sound worse while their mic is on.", words: "microphone" });
+const gpuFirst = toggle("gpuFirst", GameController, "Go ahead of games on the GPU", { detail: "Cleans up faster while you play. Can freeze a recording or stream.", words: "graphics card priority speed gaming obs minecraft lag" });
 
 const start = [shortcut, activation, microphone, language, otherAudio, volume, muteKey];
 const sketching = [sketch, sketchShortcut, drawKey, sketchHelp];
-const more = [speechModel, rawShortcut, livePreview, avoidBluetooth];
+const more = [speechModel, rawShortcut, livePreview, gpuFirst, avoidBluetooth];
 export const DICTATION = [...start, pill, ...sketching, ...more];
 
 export function Dictation({ ctx }: { ctx: Ctx }) {
@@ -302,7 +304,7 @@ export function Dictation({ ctx }: { ctx: Ctx }) {
       <Heading>{pill.label}</Heading>
       <PillPicker ctx={ctx} />
       <Group ctx={ctx} of={sketching} />
-      <More ctx={ctx} page="dictation" summary="Speech model, second shortcut, live preview, Bluetooth" of={more} />
+      <More ctx={ctx} page="dictation" summary="Speech model, second shortcut, live preview, games, Bluetooth" of={more} />
     </>
   );
 }

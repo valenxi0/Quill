@@ -57,6 +57,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .setup(move |tauri_app| {
             let handle = tauri_app.handle().clone();
+            platform::system::raise_priority();
             platform::other_audio::restore_pending();
             sketch_store::purge();
 

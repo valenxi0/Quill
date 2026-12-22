@@ -99,7 +99,7 @@ pub struct S1Mini {
     path: PathBuf,
     threads: usize,
     loaded: Option<Loaded>,
-    pub(crate) gpu_lookup: Option<Lookup>,
+    pub(crate) lookup: Option<Lookup>,
 }
 
 // SAFETY: a llama.cpp context may move between threads as long as only one
@@ -108,7 +108,7 @@ unsafe impl Send for S1Mini {}
 
 impl S1Mini {
     pub fn new(path: PathBuf, threads: usize) -> Self {
-        Self { path, threads, loaded: None, gpu_lookup: Some(Lookup::default()) }
+        Self { path, threads, loaded: None, lookup: Some(Lookup::default()) }
     }
 
     fn load_model(&self, gpu: bool) -> Result<Box<LlamaModel>, String> {
@@ -187,7 +187,8 @@ impl TextCleaner for S1Mini {
     fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
         let start = Instant::now();
         let l = self.loaded.as_mut().ok_or_else(|| failed("S1-mini is not loaded."))?;
-        let lookup = self.gpu_lookup.filter(|_| l.on_gpu);
+        let lookup = self.lookup;
+        let _first = l.on_gpu.then(gpu::go_first).flatten();
         let model: &LlamaModel = &l.model;
         l.ctx.clear_kv_cache_seq(Some(0), Some(l.prefix_len as u32), None).map_err(failed)?;
 
