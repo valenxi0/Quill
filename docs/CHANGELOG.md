@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-22
 
 ### Added
 
@@ -23,6 +23,7 @@
 ### Fixed
 
 - Text and "press enter" only go to the window you dictated into. If another window comes forward just before the paste, Quill keeps the text on the clipboard and says "Copied only".
+- Sketch draws and takes screenshots again after Windows restarts its desktop compositor, for example when a graphics driver restarts.
 
 ## [0.3.2] - 2026-11-11
 
