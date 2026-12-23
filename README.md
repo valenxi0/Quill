@@ -8,9 +8,9 @@ Offline voice dictation for 64-bit Windows 10 and 11. Hold a shortcut, speak, an
 
 [![Watch the 31-second Quill launch video](docs/media/launch-poster.jpg)](docs/media/quill-launch.mp4)
 
-![Quill Home](docs/screenshots/settings-home.jpg)
+![Quill Home](docs/screenshots/settings-home.webp)
 
-Screenshots are from one PC. Its shortcut is Alt+`, Sketch is Alt+D, and Dots is selected. A new install uses Ctrl+Alt+M, Ctrl+Alt+S, and Bars.
+Screenshots show sample data and the default shortcuts.
 
 ## How to use Quill
 
@@ -21,21 +21,21 @@ Screenshots are from one PC. Its shortcut is Alt+`, Sketch is Alt+D, and Dots is
 - Sketch, **Ctrl+Alt+S**: talk while you mark the screen. Hold Shift and move to draw. Press again to paste the shots and what you said.
 - The pill, on the Dictation page: Bars, Waveform, Dots, or Glow.
 
-![Recording pill choices](docs/screenshots/settings-pill.jpg)
+![Recording pill choices](docs/screenshots/settings-pill.webp)
 
-![Quill Dictation](docs/screenshots/settings-dictation.jpg)
+![Quill Dictation](docs/screenshots/settings-dictation.webp)
 
-![Quill Sketch](docs/screenshots/settings-sketch.jpg)
+![Quill Sketch](docs/screenshots/settings-sketch.webp)
 
 Live preview, under More on the Dictation page, shows the words as you speak. Say "press enter" to send, once that option is on. The window stays dark, including the title bar.
 
 Parakeet and S1-mini are the default. S1-mini cleans English: Verbatim, Casual, Polished, or Compose, and a different style for an app you pick. Whisper Tiny, Base, Turbo, and Cohere Transcribe are also available.
 
-![Quill Cleanup](docs/screenshots/settings-cleanup.jpg)
+![Quill Writing](docs/screenshots/settings-writing.webp)
 
 In the middle of a sentence Quill starts lowercase and drops a full stop the sentence does not need. In a terminal it writes spoken commands as commands. Say an emoji name and then "emoji", such as "thumbs up emoji", to type it. Add vocabulary for names, or snippets for text you repeat. An entry for one app overrides the same entry for all apps.
 
-![Quill Vocabulary](docs/screenshots/settings-vocabulary.jpg)
+![Quill Vocabulary](docs/screenshots/settings-vocabulary.webp)
 
 ## Privacy
 

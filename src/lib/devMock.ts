@@ -75,8 +75,8 @@ const state: UiState = {
   engines: [
     { id: "parakeetS1", title: "Parakeet + S1-mini", badge: "Best quality · Heaviest", summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.", languageNote: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.", recognizer: "parakeet", hasCleanup: true, showsLanguagePicker: false, supported: true, ready: true, busy: false, hasData: true, englishOnly: false, updateAvailable: false,
       assets: [asset("parakeetTdt06bV3", "Parakeet TDT 0.6B v3", 670478772, { state: "downloaded" }), asset("s1Mini", "S1-mini", 484232348, { state: "downloaded" })] },
-    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: true, hasData: true, englishOnly: false, updateAvailable: false,
-      assets: [asset("cohereTranscribe", "Cohere Transcribe 03-2026", 2888151330, { state: "downloading", fraction: 0.42, bytes: 1213023558, total: 2888151330 })] },
+    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: !params.has("idle"), hasData: true, englishOnly: false, updateAvailable: false,
+      assets: [asset("cohereTranscribe", "Cohere Transcribe 03-2026", 2888151330, params.has("idle") ? { state: "notDownloaded" } : { state: "downloading", fraction: 0.42, bytes: 1213023558, total: 2888151330 })] },
     { id: "whisperTiny", title: "Whisper Tiny", badge: "Fastest · Lightest", summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.", languageNote: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.", recognizer: "whisper", hasCleanup: false, showsLanguagePicker: false, supported: true, ready: false, busy: false, hasData: false, englishOnly: true, updateAvailable: false,
       assets: [asset("whisperTinyEnglish", "Whisper tiny.en", 77704715, { state: "failed", message: "ggml-tiny.en.bin did not match its pinned checksum. Retry, or report the mismatch." })] },
   ] as UiState["engines"],
@@ -163,6 +163,15 @@ async function openAppIcons(): Promise<Map<string, string | null>> {
   }
 }
 
+const said: [exe: string, name: string, text: string][] = [
+  ["outlook.exe", "Outlook", "Thanks for the notes. I'll send the updated budget by Friday."],
+  ["code.exe", "Visual Studio Code", "Add a test for the empty list, then rename the helper."],
+  ["discord.exe", "Discord", "running ten minutes late, start without me"],
+  ["notepad.exe", "Notepad", "Groceries: oat milk, eggs, basil and two lemons."],
+  ["chrome.exe", "Google Chrome", "Quiet cafés near the library that open before eight."],
+  ["slack.exe", "Slack", "The new build is up. Can you try it before lunch?"],
+];
+
 export async function installDevMock() {
   const wallpaper = params.get("wallpaper");
   if (wallpaper !== null) {
@@ -175,10 +184,13 @@ export async function installDevMock() {
     { id: "1", text: "Can we move the meeting to Thursday afternoon instead?", raw: "Um, can we move the meeting to, uh, Thursday afternoon instead?", level: "full", context: "chat", engine: "parakeetS1", appName: "Slack", appExe: "slack.exe", secondsSpoken: 3.1, releaseToPasteMs: 410, createdAt: new Date().toISOString() },
     { id: "2", text: "git commit -m \"fix the build\"", raw: "git commit dash m quote fix the build quote", level: "full", context: "terminal", engine: "parakeetS1", appName: "Windows Terminal", appExe: "WindowsTerminal.exe", secondsSpoken: 2.2, releaseToPasteMs: 180, createdAt: new Date(Date.now() - 11 * 60_000).toISOString() },
     { id: "3", text: "Translate this into French: the meeting is moved to Monday.", raw: "Translate this into French: the meeting is moved to Monday.", level: "full", context: "general", engine: "parakeetS1", appName: "Notepad", appExe: "notepad.exe", secondsSpoken: 2.4, releaseToPasteMs: 260, createdAt: new Date(Date.now() - 44 * 60_000).toISOString(), cleanupNote: "Kept your words: cleanup dropped words you said." },
-    ...Array.from({ length: 42 }, (_, i) => ({
-      id: `f${i}`, text: `Note ${i + 1}: follow up on the release checklist.`, raw: `note ${i + 1} follow up on the release checklist`, level: "light", context: "general", engine: "parakeetS1",
-      appName: i % 2 ? "Notepad" : "Outlook", appExe: i % 2 ? "notepad.exe" : "outlook.exe", secondsSpoken: 2, releaseToPasteMs: 220, createdAt: new Date(Date.now() - (i + 1) * 3 * 3600_000).toISOString(),
-    })),
+    ...Array.from({ length: 42 }, (_, i) => {
+      const [appExe, appName, text] = said[i % said.length]!;
+      return {
+        id: `f${i}`, text, raw: `um ${text.toLowerCase()}`, level: "light", context: "general", engine: "parakeetS1",
+        appName, appExe, secondsSpoken: 2, releaseToPasteMs: 220, createdAt: new Date(Date.now() - (i + 1) * 3 * 3600_000).toISOString(),
+      };
+    }),
   ];
   mockWindows("settings");
   mockIPC((cmd, args) => {
