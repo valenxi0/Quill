@@ -1,4 +1,3 @@
-// The building blocks of the Settings window.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CaretDown, Check, Copy, Trash, Warning as WarningIcon, type Icon } from "@phosphor-icons/react";
@@ -15,7 +14,6 @@ export function Card({ children, ...rest }: { children: ReactNode; role?: string
   );
 }
 
-/** The quiet title above a card. */
 export function Heading({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mt-2 -mb-1.5 flex min-h-[22px] items-center justify-between gap-3 px-3.5 first:mt-0">
@@ -30,14 +28,10 @@ const ROW_ICON = "flex w-[18px] shrink-0 justify-center text-text-2 transition-[
 
 interface RowProps {
   icon?: Icon;
-  /** In place of `icon`, such as an app's own. */
   mark?: ReactNode;
   label: ReactNode;
-  /** One line, only where the label isn't enough. */
   detail?: ReactNode;
-  /** Something that needs attention. */
   warning?: ReactNode;
-  /** The control. */
   children?: ReactNode;
 }
 
@@ -57,7 +51,6 @@ function RowIcon({ icon: RowGlyph, mark }: RowProps) {
 
 const isControl = (target: EventTarget) => target instanceof Element && target.closest("button, a, input, select, textarea") !== null;
 
-/** One line of a card. `data-row` is what the dither lights (see `rowLight.ts`). */
 export function Row({ onClick, ...props }: RowProps & { onClick?: () => void }) {
   const click = onClick && ((e: MouseEvent) => !isControl(e.target) && onClick());
   return (
@@ -69,7 +62,6 @@ export function Row({ onClick, ...props }: RowProps & { onClick?: () => void }) 
   );
 }
 
-/** A row that is itself a button. */
 export function RowButton({ children, ...rest }: {
   children: ReactNode;
   onClick: () => void;
@@ -88,7 +80,6 @@ export function RowButton({ children, ...rest }: {
 RowButton.Icon = RowIcon;
 RowButton.Text = RowText;
 
-/** A row with a switch; clicking anywhere on it flips the switch. */
 export function ToggleRow({ checked, onChange, disabled, children, ...row }: RowProps & {
   label: string;
   checked: boolean;
@@ -132,7 +123,6 @@ export function Switch({ checked, onChange, disabled, label }: {
   );
 }
 
-/** A choice from a short list, drawn as its current value. */
 export function Picker<T extends string>({ label, value, options, onChange, disabled }: {
   label: string;
   value: T;
@@ -160,7 +150,6 @@ export function Picker<T extends string>({ label, value, options, onChange, disa
   );
 }
 
-/** Arrow keys for a radio group: pick the next value and move focus to it. */
 export function radioKeys<T>(values: readonly T[], value: T, pick: (v: T) => void) {
   return (e: KeyboardEvent<HTMLElement>) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -273,7 +262,6 @@ export function TrashButton({ label, onClick }: { label: string; onClick: () => 
   return <IconButton label={label} icon={Trash} onClick={onClick} />;
 }
 
-/** A shortcut's keys, "Ctrl+Alt+M" as three caps. */
 export function Keys({ keys }: { keys: string }) {
   return keys.split("+").map((key) => (
     <kbd key={key} className="grid h-7 min-w-7 place-items-center rounded-[7px] bg-fill px-2 font-sans text-[13px] font-medium shadow-edge">
@@ -314,10 +302,8 @@ export function Warning({ children }: { children: ReactNode }) {
   );
 }
 
-/** A dialog over the window. */
 export function Sheet({ title, header, children, onClose, footer, width = 460 }: {
   title: string;
-  /** Instead of the plain title. */
   header?: ReactNode;
   children: ReactNode;
   onClose: () => void;
@@ -334,7 +320,6 @@ export function Sheet({ title, header, children, onClose, footer, width = 460 }:
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") close.current();
       if (e.key !== "Tab") return;
-      // Tab stays inside the dialog.
       const stops = [...sheet.querySelectorAll<HTMLElement>("button, input, select, textarea")].filter((s) => s.tabIndex >= 0 && !s.matches(":disabled"));
       const [first, last] = [stops[0], stops.at(-1)];
       const leaving = e.shiftKey ? document.activeElement === first || document.activeElement === sheet : document.activeElement === last;
@@ -371,7 +356,6 @@ export function Sheet({ title, header, children, onClose, footer, width = 460 }:
 
 const FIELD = "selectable rounded-[7px] border border-[#57575c] bg-well px-2.5 placeholder:text-text-2 focus:border-glow focus:outline-none";
 
-/** A one-line field inside a row. */
 export function RowField({ label, value, onChange, autoFocus }: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   return (
     <input aria-label={label} placeholder={label} value={value} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} className={cx(FIELD, "h-[30px] w-0 min-w-0 flex-1")} />
@@ -400,7 +384,6 @@ export function TextField({ label, value, onChange, placeholder, multiline, mono
   );
 }
 
-/** A slider that saves when you let go. */
 export function Slider({ label, value, min, max, step, onCommit }: {
   label: string;
   value: number;
@@ -434,7 +417,6 @@ export function Slider({ label, value, min, max, step, onCommit }: {
   );
 }
 
-/** Run a command and keep its error message, if it fails. */
 export function useAttempt(): [string | null, (work: Promise<unknown>) => void] {
   const [error, setError] = useState<string | null>(null);
   return [

@@ -189,8 +189,6 @@ impl Controller {
     }
 }
 
-/// Pieces of a long terminal paste, one after another. Returns where they
-/// went, if all were sent.
 pub(super) fn paste_in_pieces(target: &target::Target, chunks: &[String], still_current: impl Fn() -> bool) -> Option<paste::Front> {
     let mut front = None;
     for (i, chunk) in chunks.iter().enumerate() {

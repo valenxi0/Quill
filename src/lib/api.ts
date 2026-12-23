@@ -89,7 +89,6 @@ export interface VoiceDictation {
   avoidBluetoothMic: boolean;
   otherAudio: OtherAudio;
   lowerToPercent: number;
-  /** Hold F13 while recording, for a call app's push-to-mute. */
   muteKey: boolean;
   gpuFirst: boolean;
   vocabularyBoost: boolean;
@@ -127,7 +126,6 @@ export interface Settings {
   sketch: SketchSettings;
   launchAtLogin: boolean;
   onboarded: boolean;
-  /** The version whose "What's new" was last shown. */
   seenNews: string;
 }
 
@@ -208,7 +206,6 @@ export interface UpdateInfo {
 
 export interface UiState {
   settings: Settings;
-  /** Dictation settings as a new install has them. */
   defaults: VoiceDictation;
   status: Status;
   engines: EngineView[];
@@ -235,7 +232,6 @@ export interface UiState {
   dictionaryHits: Record<string, number>;
   dictation: DictationView;
   version: string;
-  /** The version "What's new" describes. */
   news: string;
   update: UpdateInfo | null;
   updating: boolean;

@@ -141,7 +141,6 @@ pub fn run() {
                 updates::spawn_checker(handle.clone());
             }
 
-            // The first dictation shouldn't wait for the models.
             if settings.enabled && settings.onboarded {
                 controller.warm_selected();
             }

@@ -93,7 +93,6 @@ pub struct EngineView {
 #[serde(rename_all = "camelCase")]
 pub struct UiState {
     pub settings: Settings,
-    /// Dictation settings as a new install has them, so Settings can say what changed.
     pub defaults: VoiceDictation,
     pub status: Status,
     pub engines: Vec<EngineView>,

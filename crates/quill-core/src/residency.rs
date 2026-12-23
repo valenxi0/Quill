@@ -1,19 +1,11 @@
-//! When the models give their memory back, and when they return. They stay
-//! loaded between dictations, because loading takes seconds.
-
 use std::time::Duration;
 
-/// Without a dictation for this long, the models make room for other apps.
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
 
-/// Memory left on the PC and on its graphics card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
-    /// Another app is about to run out.
     Short,
     Enough,
-    /// The models fit again, with some to spare. Well above `Short`, so
-    /// loading them doesn't put them straight back out.
     Plenty,
 }
 
@@ -37,13 +29,10 @@ impl Room {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Moment {
-    /// Quill is on.
     pub on: bool,
     pub loaded: bool,
-    /// `Step::PutAway` was the last step taken.
     pub put_away: bool,
-    /// The PC slept or its graphics driver changed since the models loaded.
-    pub stale: bool,
+    pub slept_or_driver_changed: bool,
     pub idle: Duration,
     pub room: Room,
 }
@@ -60,7 +49,7 @@ pub fn next(m: &Moment) -> Step {
     if m.loaded {
         return match m {
             Moment { on: false, .. } => Step::PutAway,
-            Moment { stale: true, .. } => Step::Reload,
+            Moment { slept_or_driver_changed: true, .. } => Step::Reload,
             Moment { room: Room::Short, idle, .. } if *idle >= IDLE => Step::PutAway,
             _ => Step::Stay,
         };
@@ -75,7 +64,7 @@ pub fn next(m: &Moment) -> Step {
 mod tests {
     use super::*;
 
-    const LOADED: Moment = Moment { on: true, loaded: true, put_away: false, stale: false, idle: Duration::ZERO, room: Room::Plenty };
+    const LOADED: Moment = Moment { on: true, loaded: true, put_away: false, slept_or_driver_changed: false, idle: Duration::ZERO, room: Room::Plenty };
     const AWAY: Moment = Moment { loaded: false, put_away: true, ..LOADED };
     const HOURS: Duration = Duration::from_secs(5 * 60 * 60);
 
@@ -97,7 +86,6 @@ mod tests {
         assert_eq!(next(&Moment { room: Room::Short, ..AWAY }), Step::Stay);
         assert_eq!(next(&Moment { room: Room::Enough, ..AWAY }), Step::Stay);
         assert_eq!(next(&AWAY), Step::Load);
-        // Never loaded, still downloading, or failed to load.
         assert_eq!(next(&Moment { put_away: false, ..AWAY }), Step::Stay);
     }
 
@@ -110,8 +98,8 @@ mod tests {
 
     #[test]
     fn they_load_afresh_after_sleep_or_a_driver_update() {
-        assert_eq!(next(&Moment { stale: true, ..LOADED }), Step::Reload);
-        assert_eq!(next(&Moment { stale: true, on: false, ..LOADED }), Step::PutAway);
+        assert_eq!(next(&Moment { slept_or_driver_changed: true, ..LOADED }), Step::Reload);
+        assert_eq!(next(&Moment { slept_or_driver_changed: true, on: false, ..LOADED }), Step::PutAway);
     }
 
     #[test]

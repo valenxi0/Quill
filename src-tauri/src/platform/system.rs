@@ -54,8 +54,6 @@ pub fn microphone_permission() -> MicPermission {
     }
 }
 
-/// Recognition and cleanup go ahead of ordinary background work. Quill does
-/// nothing between dictations, so other apps only notice while text is due.
 pub fn raise_priority() {
     use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
     if let Err(e) = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } {

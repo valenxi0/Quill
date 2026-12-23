@@ -180,7 +180,7 @@ extern "system" {
 }
 
 const GPU_NORMAL: i32 = 2;
-/// Classes in between made no difference under a game.
+/// Windows' classes in between made no difference under a game.
 const GPU_REALTIME: i32 = 5;
 
 static GOES_FIRST: AtomicBool = AtomicBool::new(false);
@@ -189,7 +189,6 @@ pub fn set_goes_first(on: bool) {
     GOES_FIRST.store(on, Relaxed);
 }
 
-/// Quill's GPU work goes ahead of every other app's until this is dropped.
 pub struct First;
 
 /// `None` when the setting is off or Windows refuses. It is off by default:

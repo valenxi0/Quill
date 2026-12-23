@@ -1,5 +1,3 @@
-// The Dictation page: how a recording starts, what it listens to, the pill
-// that shows it, and Sketch.
 import { useEffect, useState } from "react";
 import {
   Bluetooth,
@@ -59,7 +57,6 @@ const activation: Setting = {
   },
 };
 
-/** Connected microphones, read again whenever you come back to Settings. */
 function useMicrophones({ inputDevice, avoidBluetoothMic }: { inputDevice: { id: string; name: string } | null; avoidBluetoothMic: boolean }) {
   const [mics, setMics] = useState<Microphones | null>(null);
   const saved = inputDevice?.id;
@@ -76,7 +73,6 @@ function useMicrophones({ inputDevice, avoidBluetoothMic }: { inputDevice: { id:
   return mics;
 }
 
-/** Which mic a recording would really use, when that isn't the one picked. */
 function micNote(mics: Microphones | null) {
   if (!mics) return {};
   if (!mics.using) return { warning: "No microphone is connected." };

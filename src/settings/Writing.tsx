@@ -1,4 +1,3 @@
-// The Writing page: how what you said becomes text, and how it lands in each app.
 import { useState } from "react";
 import {
   AppWindow,
@@ -20,7 +19,6 @@ import { Group, More, toggle, type Setting } from "./setting";
 import { selectedEngine } from "./SpeechModel";
 import { Button, Card, Heading, Picker, radioKeys, Row, RowButton, Segmented, Sheet, ToggleRow, TrashButton, Warning } from "./ui";
 
-/** Each cleanup style, and what it makes of the same sentence. */
 export const STYLES: { value: CleanupLevel; label: string; example: string }[] = [
   { value: "verbatim", label: "Verbatim", example: "Um, so for Friday, we need, uh, the installer and a demo." },
   { value: "light", label: "Casual", example: "so for Friday we need the installer and a demo" },

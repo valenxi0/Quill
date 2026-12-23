@@ -1,8 +1,3 @@
-// Quill's dither: an ordered (8x8 Bayer) pattern of blue pixels, drawn on small
-// 2D canvases. It rises from the bottom-right corner of the lit row and the
-// open page's sidebar item, and fills the charts on Home. The thresholds match
-// dithercn's dither-core. That engine draws with WebGL, eight canvases at
-// most, and can't thin itself behind a row's text, so this is its own.
 import { onTick } from "../overlay/ticker";
 
 const N = 8;
@@ -24,14 +19,11 @@ const BAYER = (() => {
 
 const inked = (tone: number, x: number, y: number) => tone > BAYER[(y % N) * N + (x % N)]!;
 
-/** One dither cell in CSS pixels: about 2, and always whole screen pixels. */
 const cellSize = () => Math.max(1, Math.round(2 * devicePixelRatio)) / devicePixelRatio;
 
-/** Whether Windows' "Animation effects" is off. */
-export const isStill = () =>
+export const prefersReducedMotion = () =>
   document.documentElement.classList.contains("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Faint to bright, as the tone rises. */
 const INKS = [
   [31, 40, 75],
   [41, 58, 120],
@@ -40,18 +32,14 @@ const INKS = [
 ] as const;
 const inkFor = (tone: number) => INKS[tone < 0.2 ? 0 : tone < 0.4 ? 1 : tone < 0.68 ? 2 : 3];
 
-/** Left, right, top and bottom, in cells. */
 type Box = [number, number, number, number];
 
 interface Swell {
   canvas: HTMLCanvasElement;
-  /** Where text and controls sit; the dither thins out there. */
   keepClear: Box[];
-  /** How far left it may reach, and does in this row, in cells. */
   maxReach: number;
   reach: number;
   drifts: boolean;
-  /** 0 is gone, 1 is fully risen. */
   risen: number;
   target: 0 | 1;
   forget: () => void;
@@ -85,7 +73,6 @@ function measure(el: HTMLElement, s: Swell) {
     if (!node.textContent?.trim() || node.parentElement?.closest("select")) continue;
     range.selectNodeContents(node);
     const text = range.getBoundingClientRect();
-    // Cut-off text ends where its box does.
     const right = Math.min(text.right, node.parentElement!.getBoundingClientRect().right);
     boxes.push(new DOMRect(text.left, text.top, right - text.left, text.height));
   }
@@ -119,7 +106,6 @@ function paint({ canvas, keepClear, reach, risen }: Swell, t: number) {
         const away = Math.max(left - x, x - right, (top - y) * 1.6, (y - bottom) * 1.6, 0);
         if (away < 9) tone *= 0.22 + (0.78 * away) / 9;
       }
-      // The pattern is pinned to the right edge, so it holds still as the window resizes.
       if (inked(tone, x + N * 100 - width, y)) image.data.set([...inkFor(tone), 255], (y * width + x) * 4);
     }
   }
@@ -167,11 +153,6 @@ function drop(el: HTMLElement, s: Swell) {
   swells.delete(el);
 }
 
-/**
- * Raise or lower the dither behind `el`, which needs `position: relative`,
- * `isolation: isolate` and hidden overflow. A drifting one keeps moving slowly
- * while it is up. `now` skips the fade, for keyboard focus.
- */
 export function setSwell(el: HTMLElement, up: boolean, { drifts = true, now = false } = {}) {
   let s = swells.get(el);
   if (!s) {
@@ -185,7 +166,7 @@ export function setSwell(el: HTMLElement, up: boolean, { drifts = true, now = fa
       keepClear: [],
       maxReach: drifts ? ROW_REACH : NAV_REACH,
       reach: 0,
-      drifts: drifts && !isStill(),
+      drifts: drifts && !prefersReducedMotion(),
       risen: 0,
       target: 1,
       forget: () => {
@@ -206,7 +187,7 @@ export function setSwell(el: HTMLElement, up: boolean, { drifts = true, now = fa
     content.observe(el, { childList: true, characterData: true, subtree: true });
   }
   s.target = up ? 1 : 0;
-  if (now || isStill()) {
+  if (now || prefersReducedMotion()) {
     s.risen = s.target;
     paint(s, 1);
   }
@@ -226,7 +207,6 @@ function sized(canvas: HTMLCanvasElement) {
   return canvas.getContext("2d");
 }
 
-/** A day's column, `share` (0 to 1) of the way up: dense on top, thinning down. */
 export function paintColumn(canvas: HTMLCanvasElement, share: number, today: boolean) {
   const g = sized(canvas);
   if (!g) return;
@@ -240,7 +220,6 @@ export function paintColumn(canvas: HTMLCanvasElement, share: number, today: boo
   }
 }
 
-/** A share of the widest app (0 to 1), over a faint track. */
 export function paintShare(canvas: HTMLCanvasElement, share: number) {
   const g = sized(canvas);
   if (!g) return;
@@ -256,7 +235,6 @@ export function paintShare(canvas: HTMLCanvasElement, share: number) {
 const RACE_AFTER_MS = 650;
 const RACE_MS = 1400;
 
-/** Waits as bars that fill at their true relative speed, the last one in blue. */
 export function raceBars(canvases: HTMLCanvasElement[], waits: number[]) {
   const longest = Math.max(...waits);
   const draw = (elapsed: number) =>
@@ -274,7 +252,7 @@ export function raceBars(canvases: HTMLCanvasElement[], waits: number[]) {
         for (let y = 0; y < canvas.height; y++) if (inked(tone, x, y)) g.fillRect(x, y, 1, 1);
       }
     });
-  if (isStill()) {
+  if (prefersReducedMotion()) {
     draw(RACE_MS);
     return () => {};
   }
@@ -287,22 +265,18 @@ export function raceBars(canvases: HTMLCanvasElement[], waits: number[]) {
   return stopRace;
 }
 
-/** The app icon: a rounded tile with five bars cut out, as [center, half height]. */
 const TILE = { half: 23.5, corner: 11 };
 const BARS = [[-14, 5], [-7, 10], [0, 15], [7, 10], [14, 5]] as const;
 const BAR_WIDTH = 4;
-/** Drawn this much larger, in cells, so only its top left fits. */
 const LOGO_SCALE = 1.75;
 const LOGO_RISE_MS = 900;
 
-/** Below 0 inside a box with round corners, else how far away it is. */
-const fromBox = (x: number, y: number, halfWidth: number, halfHeight: number, corner: number) => {
+const distanceToRoundedBox = (x: number, y: number, halfWidth: number, halfHeight: number, corner: number) => {
   const dx = Math.abs(x) - halfWidth + corner;
   const dy = Math.abs(y) - halfHeight + corner;
   return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - corner;
 };
 
-/** How much taller or shorter bar `i` is now, as if someone were speaking slowly. */
 const voice = (t: number, i: number) => Math.sin(t * 2.1 - i * 0.9) * 0.16 + Math.sin(t * 3.3 + i * 1.7) * 0.1;
 
 function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
@@ -320,25 +294,22 @@ function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
       const x = px - centerX + 0.5;
       const y = py - centerY + 0.5;
       const [u, v] = [x / LOGO_SCALE, y / LOGO_SCALE];
-      if (bars.some(([center, half]) => fromBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
-      const edge = fromBox(u, v, TILE.half, TILE.half, TILE.corner) * LOGO_SCALE;
+      if (bars.some(([center, half]) => distanceToRoundedBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
+      const edge = distanceToRoundedBox(u, v, TILE.half, TILE.half, TILE.corner) * LOGO_SCALE;
       const drift = driftAt(x, y, t);
       const tone =
         edge <= 0
-          ? // Fuller toward the bottom right.
-            0.7 + (x + y) * 0.003 + drift * 1.5 + breath * 0.09
-          : // The glow around the tile swells and sinks.
-            0.26 * Math.max(0, 1 - edge / (17 + breath * 5)) ** 1.6 + (edge < 14 ? drift * 0.5 : 0);
+          ? 0.7 + (x + y) * 0.003 + drift * 1.5 + breath * 0.09
+          : 0.26 * Math.max(0, 1 - edge / (17 + breath * 5)) ** 1.6 + (edge < 14 ? drift * 0.5 : 0);
       if (inked(tone * strength, px, py)) image.data.set([...inkFor(edge <= 0 ? tone + 0.12 : tone), 255], (py * width + px) * 4);
     }
   }
   g.putImageData(image, 0, 0);
 }
 
-/** The app icon in dither, breathing until the returned function is called. */
 export function breatheLogo(canvas: HTMLCanvasElement) {
   sized(canvas);
-  if (isStill()) {
+  if (prefersReducedMotion()) {
     paintLogo(canvas, 1, 1);
     return () => {};
   }

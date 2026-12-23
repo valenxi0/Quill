@@ -1,5 +1,3 @@
-//! How much memory the PC and its graphics card have left.
-
 use quill_core::residency::Room;
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_DESC1};
@@ -10,10 +8,9 @@ use windows::Win32::System::Performance::{
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const MB: u64 = 1 << 20;
-/// An integrated GPU has less than this of its own and uses the PC's memory.
+/// An integrated GPU reports less than this and uses the PC's memory.
 const OWN_MEMORY: u64 = 2048 * MB;
 
-/// Watches the memory from one thread.
 pub struct Memory {
     dxgi: Option<IDXGIFactory1>,
     card: Option<Card>,
@@ -26,8 +23,6 @@ impl Memory {
         Self { dxgi, card }
     }
 
-    /// Whether a graphics driver was installed, removed or restarted since the
-    /// last call.
     pub fn card_changed(&mut self) -> bool {
         let changed = self.dxgi.as_ref().is_some_and(|d| !unsafe { d.IsCurrent() }.as_bool());
         if changed {
@@ -38,7 +33,6 @@ impl Memory {
 
     pub fn room(&self) -> Room {
         let pc = free_on_pc().map_or(Room::Plenty, |free| Room::of(free, 1536 * MB, 4096 * MB));
-        // S1-mini takes about 1 GB there.
         let card = self.card.as_ref().and_then(Card::free).map_or(Room::Plenty, |free| Room::of(free, 768 * MB, 2304 * MB));
         pc.tighter(card)
     }
@@ -50,9 +44,8 @@ fn free_on_pc() -> Option<u64> {
     Some(status.ullAvailPhys)
 }
 
-/// The card with the most memory of its own. Its use comes from Task Manager's
-/// counter: DXGI's own budget for a process stays the same while a game fills
-/// the card.
+/// Reads Task Manager's counter, because DXGI's budget for a process stays the
+/// same while a game fills the card.
 struct Card {
     total: u64,
     query: PDH_HQUERY,
@@ -111,7 +104,6 @@ mod tests {
         assert!(free_on_pc().unwrap() > 0);
         let mut memory = Memory::watch();
         assert!(!memory.card_changed());
-        // A PC without a graphics card has no `card`; one with a card can read it.
         if let Some(card) = &memory.card {
             let free = card.free().expect("the counter answers");
             println!("{} of {} MB free on the card, room {:?}", free / MB, card.total / MB, memory.room());

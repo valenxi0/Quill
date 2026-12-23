@@ -88,7 +88,6 @@ type Shared<T> = Arc<Mutex<Option<Box<T>>>>;
 pub struct EngineHost {
     models: Arc<ModelManager>,
     pub threads: usize,
-    /// For Parakeet and S1-mini.
     few_threads: usize,
     recognizers: Mutex<HashMap<EngineId, Shared<dyn SpeechEngine>>>,
     cleaner: Shared<dyn TextCleaner>,
@@ -235,7 +234,6 @@ impl EngineHost {
         Ok((f(c.as_mut()), access))
     }
 
-    /// Load everything `engine` needs, side by side.
     pub fn warm(&self, engine: EngineId) -> Result<(), String> {
         std::thread::scope(|s| {
             let cleaner = engine.info().has_cleanup.then(|| s.spawn(|| self.with_cleaner(|_| ())));
@@ -248,12 +246,10 @@ impl EngineHost {
         })
     }
 
-    /// Time since a model was last used or loaded.
     pub fn idle(&self) -> Duration {
         self.last_used.lock().elapsed()
     }
 
-    /// Whether a model is in memory. One in use counts.
     pub fn any_loaded(&self) -> bool {
         !self.loaded.lock().is_empty() || self.cleaner.try_lock().is_none_or(|c| c.as_ref().is_some_and(|c| c.is_loaded()))
     }
@@ -328,7 +324,6 @@ mod tests {
     #[ignore = "needs the installed Parakeet and S1-mini weights"]
     fn load_timing() {
         let models = ModelManager::new(crate::paths::models_dir(), || {});
-        // The first round fills Windows' file cache.
         for round in 0..3 {
             let host = EngineHost::new(models.clone(), 8);
             let start = Instant::now();

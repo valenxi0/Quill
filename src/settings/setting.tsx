@@ -1,28 +1,21 @@
-// A setting is one row, wherever it shows: on its page, under More, or in
-// search results. Pages list settings; search looks through the same lists.
 import { useRef, useState, type FunctionComponent, type ReactNode } from "react";
 import { CaretDown, SlidersHorizontal, type Icon } from "@phosphor-icons/react";
 import type { VoiceDictation } from "../lib/api";
 import type { Ctx } from "./App";
-import { isStill } from "./dither";
+import { prefersReducedMotion } from "./dither";
 import { Card, cx, RowButton, ToggleRow } from "./ui";
 
 export interface Setting {
   label: string;
-  /** More words search finds it by. */
   words: string;
   Row: FunctionComponent<{ ctx: Ctx; label: string }>;
-  /** Draws its own card instead of a row in one. */
   card?: boolean;
-  /** Shown only while `on` holds; until then search offers `within` instead. */
   depends?: { on: (ctx: Ctx) => boolean; within: Setting };
-  /** Whether it isn't at its default, for More's count. */
   changed?: (ctx: Ctx) => boolean;
 }
 
 type SwitchKey = { [K in keyof VoiceDictation]: VoiceDictation[K] extends boolean ? K : never }[keyof VoiceDictation];
 
-/** An on/off setting. */
 export function toggle(key: SwitchKey, icon: Icon, label: string, { detail, words = "" }: { detail?: string; words?: string } = {}): Setting {
   return {
     label,
@@ -40,7 +33,6 @@ function Rows({ ctx, of }: { ctx: Ctx; of: Setting[] }) {
   return of.filter((s) => isShown(s, ctx)).map((s) => <s.Row key={s.label} ctx={ctx} label={s.label} />);
 }
 
-/** Settings sharing one card. */
 export function Group({ ctx, of }: { ctx: Ctx; of: Setting[] }) {
   return (
     <Card>
@@ -51,8 +43,7 @@ export function Group({ ctx, of }: { ctx: Ctx; of: Setting[] }) {
 
 const FOLD_MS = 220;
 
-/** Follow the fold down so what opened is on screen, but keep its own title in view. */
-function follow(button: HTMLElement, fold: HTMLElement) {
+function scrollFoldIntoView(button: HTMLElement, fold: HTMLElement) {
   const page = button.closest<HTMLElement>("[data-page]");
   if (!page) return;
   const view = page.getBoundingClientRect();
@@ -63,27 +54,25 @@ function follow(button: HTMLElement, fold: HTMLElement) {
   const from = page.scrollTop;
   const start = performance.now();
   const step = (now: number) => {
-    const done = isStill() ? 1 : Math.min(1, Math.max(0, (now - start) / FOLD_MS));
+    const done = prefersReducedMotion() ? 1 : Math.min(1, Math.max(0, (now - start) / FOLD_MS));
     page.scrollTop = from + by * (1 - (1 - done) ** 3);
     if (done < 1 && button.isConnected && button.ariaExpanded === "true") requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 
-/** Which pages have More open, for as long as Settings is. */
-const open = new Set<string>();
+const pagesWithMoreOpen = new Set<string>();
 
-/** Settings you set once, folded away at the foot of a page. */
 export function More({ ctx, page, summary, of }: { ctx: Ctx; page: string; summary: string; of: Setting[] }) {
-  const [isOpen, setOpen] = useState(open.has(page));
+  const [isOpen, setOpen] = useState(pagesWithMoreOpen.has(page));
   const fold = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLSpanElement>(null);
   const changed = of.filter((s) => s.changed?.(ctx)).length;
   const flip = () => {
-    if (isOpen) open.delete(page);
-    else open.add(page);
+    if (isOpen) pagesWithMoreOpen.delete(page);
+    else pagesWithMoreOpen.add(page);
     setOpen(!isOpen);
-    if (!isOpen) follow(button.current!.closest("button")!, fold.current!);
+    if (!isOpen) scrollFoldIntoView(button.current!.closest("button")!, fold.current!);
   };
   return (
     <Card>
@@ -111,7 +100,6 @@ export interface SearchPage {
   settings: Setting[];
 }
 
-/** Every setting whose words match, each with its working control. */
 export function SearchResults({ ctx, query, pages }: { ctx: Ctx; query: string; pages: SearchPage[] }) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found: ReactNode[] = [];

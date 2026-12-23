@@ -1,5 +1,3 @@
-// The Vocabulary page: words Quill should spell your way, phrases that expand,
-// and what it learned from your fixes.
 import { useEffect, useState } from "react";
 import { Ear, Lightbulb, PencilSimple, Plus, TextAa } from "@phosphor-icons/react";
 import { api, type CorrectionPair, type EntryKind, type KnownApp, type VocabEntry } from "../lib/api";
@@ -19,7 +17,6 @@ const newEntry = (entry: Partial<VocabEntry> = {}): VocabEntry => ({
   ...entry,
 });
 
-/** Add an entry, or save changes to one. */
 function saveEntry(ctx: Ctx, entry: VocabEntry) {
   const { vocabulary } = ctx.state.settings.voiceDictation;
   const known = vocabulary.some((e) => e.id === entry.id);
@@ -87,7 +84,6 @@ const addWord: Setting = {
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-/** A word you keep fixing, offered for the vocabulary. */
 function SuggestionRow({ ctx, pair, apps }: { ctx: Ctx; pair: CorrectionPair; apps: KnownApp[] }) {
   const [editing, setEditing] = useState(false);
   const appExe = pair.appExe ?? null;

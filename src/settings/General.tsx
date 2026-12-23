@@ -1,4 +1,3 @@
-// The Settings page: startup, updates, and what Quill keeps.
 import { useState } from "react";
 import { ArrowsClockwise, ChartBar, ClockCounterClockwise, LinkSimple, Power, Scroll, Timer } from "@phosphor-icons/react";
 import { api, LINKS, type HistoryRetention } from "../lib/api";
@@ -137,7 +136,6 @@ const insights: Setting = {
   },
 };
 
-/** Ask before deleting something. */
 export function Confirm({ title, action, children, onClose, onConfirm }: {
   title: string;
   action: string;

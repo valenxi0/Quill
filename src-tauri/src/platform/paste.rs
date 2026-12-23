@@ -398,7 +398,6 @@ fn wait_for_modifiers_up(max: Duration) {
     }
 }
 
-/// Whether keystrokes sent now reach `hwnd`, or a dialog of its own.
 fn in_front(hwnd: HWND) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
@@ -406,7 +405,6 @@ fn in_front(hwnd: HWND) -> bool {
     }
 }
 
-/// How long Windows may take to finish a switch it accepted.
 const SWITCH: Duration = Duration::from_millis(200);
 
 fn bring_to_front(hwnd: HWND) -> bool {
@@ -438,12 +436,9 @@ fn bring_to_front(hwnd: HWND) -> bool {
     true
 }
 
-/// The window a paste went to, or is about to.
 #[derive(Clone, Copy)]
 pub struct Front(HWND);
 
-/// Bring the captured target forward, or take the foreground window if the
-/// target is gone. `None` when it can't take a paste.
 pub fn focus(target: &Target) -> Option<Front> {
     if target.elevated {
         return None;
@@ -463,7 +458,6 @@ pub fn focus(target: &Target) -> Option<Front> {
     bring_to_front(hwnd).then_some(Front(hwnd))
 }
 
-/// Send keys to `front`, unless another window has come forward since.
 fn send_to(front: Front, inputs: &[INPUT]) -> bool {
     if !in_front(front.0) {
         log::info!("another window came forward; nothing sent");
@@ -474,7 +468,7 @@ fn send_to(front: Front, inputs: &[INPUT]) -> bool {
 }
 
 /// Send Ctrl+V to the captured target, or the current foreground window if
-/// the target is gone. Returns where it went, if it was sent.
+/// the target is gone.
 /// `still_current` is checked right before the keystroke, so a dictation
 /// cancelled while we waited never pastes.
 pub fn paste(target: &Target, still_current: impl Fn() -> bool) -> Option<Front> {
@@ -492,7 +486,6 @@ pub fn paste(target: &Target, still_current: impl Fn() -> bool) -> Option<Front>
     send_to(front, &inputs).then_some(front)
 }
 
-/// Press Enter in `front`, and never in another window.
 pub fn press_enter(front: Front, still_current: impl Fn() -> bool) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
     wait_for_modifiers_up(Duration::from_millis(600));
@@ -503,8 +496,6 @@ pub fn press_enter(front: Front, still_current: impl Fn() -> bool) -> bool {
 mod tests {
     use super::*;
 
-    /// The desktop window is never in front, so a failure here would still
-    /// only press Enter where the user already is.
     #[test]
     fn enter_never_goes_to_another_window() {
         let desktop = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };

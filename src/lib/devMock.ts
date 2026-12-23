@@ -8,7 +8,6 @@ import pkg from "../../package.json";
 const params = new URLSearchParams(location.search);
 const shortcuts = params.has("shortcuts");
 
-/** As a new install has them; see `VoiceDictation::default` in quill-core. */
 const defaults: VoiceDictation = {
   engine: "parakeetS1",
   activationMode: "pushToTalk",
@@ -49,7 +48,6 @@ const settings: Settings = {
   voiceDictation: {
     ...defaults,
     ...(shortcuts && { activationMode: "holdOrLock", hotkey: { vk: 0xa5, modifiers: 0 }, rawHotkey: { vk: 0x05, modifiers: 0 } }),
-    // ?off previews Home without history or insights.
     historyEnabled: !params.has("off"),
     insightsEnabled: !params.has("off"),
     vocabulary: [
@@ -147,7 +145,6 @@ const insights: Insights = {
   fillersRemoved: 214, dictionaryExpansions: 15, medianLatency: 0.42,
 };
 
-/** Made-up use of common apps. Those open on this PC lend their icons. */
 const talkedIn: [exe: string, name: string, words: number][] = [
   ["code.exe", "Visual Studio Code", 5200],
   ["slack.exe", "Slack", 3100],
@@ -167,7 +164,6 @@ async function openAppIcons(): Promise<Map<string, string | null>> {
 }
 
 export async function installDevMock() {
-  // ?wallpaper=bright puts white behind the glass instead of color.
   const wallpaper = params.get("wallpaper");
   if (wallpaper !== null) {
     document.documentElement.style.background =

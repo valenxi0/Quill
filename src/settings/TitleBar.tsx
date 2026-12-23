@@ -1,10 +1,8 @@
-// Quill draws its own title bar, so the glass runs to the top of the window.
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import appIcon from "../../src-tauri/icons/32x32.png";
 import { cx } from "./ui";
 
-/** Windows' own caption glyphs. */
 const GLYPHS = "\"Segoe Fluent Icons\", \"Segoe MDL2 Assets\"";
 const MINIMIZE = "\uE921";
 const MAXIMIZE = "\uE922";

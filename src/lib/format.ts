@@ -9,7 +9,6 @@ export function compact(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** "N min" under an hour, "H h M m" otherwise. */
 export function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
@@ -29,10 +28,8 @@ const noon = (iso: string) => new Date(`${iso}T12:00:00`);
 /** "March 3" from "yyyy-MM-dd". */
 export const monthDay = (iso: string) => noon(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 
-/** "Tue" from "yyyy-MM-dd". */
 export const weekday = (iso: string) => noon(iso).toLocaleDateString("en-US", { weekday: "short" });
 
-/** The time today, the weekday this past week, and the date before that. */
 export function shortWhen(iso: string): string {
   const then = new Date(iso);
   const midnight = new Date().setHours(0, 0, 0, 0);

@@ -1,5 +1,3 @@
-// What's new, shown once after an update. Rewrite SINCE and ITEMS for each
-// release worth telling people about, and set NEWS in src-tauri/src/updates.rs.
 import { useEffect, useRef, type ReactNode } from "react";
 import { Browser, MicrophoneSlash, type Icon } from "@phosphor-icons/react";
 import { api } from "../lib/api";
@@ -9,8 +7,6 @@ import { Button, cx, Sheet, Switch } from "./ui";
 
 const SINCE = "0.3.2";
 
-/** Seconds from letting go of the key to the text, before pasting: the median of
- * 30 recordings on a Ryzen 7 7800X3D with an RTX 3070 Ti. */
 const WAITS = [
   { version: SINCE, seconds: 0.5 },
   { version: "0.4", seconds: 0.26 },

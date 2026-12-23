@@ -226,9 +226,7 @@ pub struct VoiceDictation {
     pub other_audio: OtherAudio,
     /// Volume other apps drop to, as a percent of their own, for `Lower`.
     pub lower_to_percent: u8,
-    /// Hold F13 while recording, for a call app's push-to-mute shortcut.
     pub mute_key: bool,
-    /// S1-mini goes ahead of a game on the GPU.
     pub gpu_first: bool,
     /// Parakeet listens for vocabulary terms while it recognizes. Experimental:
     /// the beam search it needs can drop words after long pauses.
@@ -423,7 +421,6 @@ pub struct Settings {
     pub launch_at_login: bool,
     /// The first-run setup (shortcut, mode, engine) is finished.
     pub onboarded: bool,
-    /// The version whose "What's new" was last shown.
     pub seen_news: String,
 }
 
@@ -437,7 +434,6 @@ pub enum ShortcutSlot {
 }
 
 impl Settings {
-    /// Whether to show what's new in `version`: once, and never on a new install.
     pub fn has_news(&self, version: &str) -> bool {
         self.onboarded && self.seen_news != version
     }

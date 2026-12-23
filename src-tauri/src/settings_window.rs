@@ -1,5 +1,3 @@
-//! The Settings window: a black glass sheet that draws its own title bar.
-
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::core::{s, w};
@@ -10,8 +8,8 @@ pub const LABEL: &str = "settings";
 
 /// Blur what is behind the window and leave the tint to the page. The documented
 /// Acrylic adds a gray haze and turns solid while another window is in front.
-/// This older call does neither, but Microsoft never documented it. Returns
-/// whether Windows took it.
+/// This older call does neither, but Microsoft advises against it and doesn't
+/// document its accent policy.
 fn clear_glass(hwnd: HWND) -> bool {
     #[repr(C)]
     struct AccentPolicy {

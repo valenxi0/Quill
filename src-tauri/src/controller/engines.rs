@@ -7,28 +7,26 @@ use super::Controller;
 use crate::platform::memory::Memory;
 
 const LOOK_EVERY: Duration = Duration::from_secs(15);
-/// A look this late means the PC slept.
 const SLEPT: Duration = Duration::from_secs(60);
 
 impl Controller {
-    /// Keep the models loaded, except while another app needs their memory.
     pub fn spawn_model_keeper(self: &Arc<Self>) {
         let me = self.clone();
         std::thread::spawn(move || {
             let mut memory = Memory::watch();
             let mut put_away = false;
-            let mut stale = false;
+            let mut slept_or_driver_changed = false;
             loop {
                 let asleep_since = Instant::now();
                 std::thread::sleep(LOOK_EVERY);
-                stale |= asleep_since.elapsed() > SLEPT;
-                stale |= memory.card_changed();
+                slept_or_driver_changed |= asleep_since.elapsed() > SLEPT;
+                slept_or_driver_changed |= memory.card_changed();
                 let (on, engine) = me.stores.settings.read(|s| (s.enabled, s.voice_dictation.engine));
                 if me.phase().is_busy() || me.engines.is_loading(engine) {
                     continue;
                 }
                 let loaded = me.engines.any_loaded();
-                let step = next(&Moment { on, loaded, put_away, stale, idle: me.engines.idle(), room: memory.room() });
+                let step = next(&Moment { on, loaded, put_away, slept_or_driver_changed, idle: me.engines.idle(), room: memory.room() });
                 if step != Step::Stay {
                     log::info!("models: {step:?}");
                 }
@@ -40,7 +38,7 @@ impl Controller {
                     me.warm_selected();
                 }
                 put_away = step == Step::PutAway || (put_away && !loaded && step == Step::Stay);
-                stale = false;
+                slept_or_driver_changed = false;
             }
         });
     }

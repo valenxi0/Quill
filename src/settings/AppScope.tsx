@@ -12,7 +12,6 @@ export function useKnownApps() {
   return apps;
 }
 
-/** An executable's file name, not a path. */
 export const isAppName = (exe: string) => /^[^\\/]+\.exe$/i.test(exe);
 
 export const findApp = (exe: string, apps: KnownApp[]) => apps.find((a) => a.exe.toLowerCase() === exe.toLowerCase());

@@ -14,7 +14,6 @@ export function shortcutState(s: UiState, slot: ShortcutSlot) {
   }[slot];
 }
 
-/** A shortcut's keys; click them to press new ones. */
 export function ShortcutKeys({ ctx, slot = "dictate" }: { ctx: Ctx; slot?: ShortcutSlot }) {
   const { capturing, keys, isDefault } = shortcutState(ctx.state, slot);
   if (capturing) {

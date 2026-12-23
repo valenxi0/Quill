@@ -1,4 +1,3 @@
-// The Settings window: a title bar, the sidebar with search, and one page.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FunctionComponent, type ReactNode } from "react";
 import { BookOpenText, GearSix, House, MagnifyingGlass, Microphone, Power, TextAa, Warning as WarningIcon, type Icon } from "@phosphor-icons/react";
 import { api, on, type Settings, type UiState, type VoiceDictation } from "../lib/api";
@@ -78,7 +77,6 @@ export default function App() {
     if (state && pageId === null) setPageId(state.hasDictated ? "home" : "dictation");
   }, [state, pageId]);
 
-  // Once shown, it has been seen, however it is closed.
   useEffect(() => {
     if (!state?.settings.onboarded || state.settings.seenNews === state.news) return;
     setNews(true);
@@ -188,7 +186,6 @@ function SearchField({ query, onQuery }: { query: string; onQuery: (query: strin
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
-      // Not from under a dialog.
       if (document.querySelector("[role=dialog]")) return;
       e.preventDefault();
       field.current?.focus();
@@ -251,7 +248,6 @@ function UpdateCard({ state }: { state: UiState }) {
   );
 }
 
-/** Whatever keeps Quill from dictating, above the page, with its way out. */
 function Notices({ ctx, page, onPage }: { ctx: Ctx; page: PageId; onPage: (page: PageId) => void }) {
   const { status, dictation, settings, engines } = ctx.state;
   const onDictation = page === "dictation";

@@ -6,7 +6,7 @@ import { demoLoudness } from "../overlay/dotScope/scope";
 import { METER_HISTORY, METERS, type MeterStyle } from "../overlay/meters";
 import { useDocumentVisible } from "../overlay/ticker";
 import type { Ctx } from "./App";
-import { isStill } from "./dither";
+import { prefersReducedMotion } from "./dither";
 import { Card, cx, radioKeys } from "./ui";
 
 export const PILL_STYLES: { value: PillStyle; label: string }[] = [
@@ -45,7 +45,6 @@ function useFakeLevels(running: boolean) {
   return levels;
 }
 
-/** As wide as the other pills. */
 const DOTS_PREVIEW_WIDTH = 88;
 
 const pickerStart = performance.now();
@@ -67,7 +66,7 @@ function Meter({ style, levels, reduced }: { style: MeterStyle; levels: number[]
 export function PillPicker({ ctx }: { ctx: Ctx }) {
   const value = ctx.state.settings.voiceDictation.pillStyle;
   const visible = useDocumentVisible();
-  const reduced = isStill();
+  const reduced = prefersReducedMotion();
   const levels = useFakeLevels(visible && !reduced);
   const pick = (next: PillStyle) => {
     if (next !== value) ctx.saveVd({ pillStyle: next });

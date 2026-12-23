@@ -1,5 +1,3 @@
-// The speech model: picking one, downloading it, and what to do when it
-// needs attention.
 import { useEffect, useState, type ReactNode } from "react";
 import { Cpu, DownloadSimple, SlidersHorizontal } from "@phosphor-icons/react";
 import { api, type AssetView, type EngineView } from "../lib/api";
@@ -15,7 +13,6 @@ export const failure = (e: EngineView) => e.assets.flatMap((a) => (a.state.state
 
 export const selectedEngine = (ctx: Ctx) => ctx.state.engines.find((e) => e.id === ctx.state.settings.voiceDictation.engine);
 
-/** Where a model that isn't ready stands. */
 function downloadLine(e: EngineView) {
   if (!e.supported) return "Not in this build.";
   if (e.assets.some((a) => a.state.state === "verifying")) return "Checking the download…";
@@ -24,7 +21,6 @@ function downloadLine(e: EngineView) {
   return `Needs a ${bytes(totalSize(missing(e)))} download.`;
 }
 
-/** Download, retry, update or cancel, whichever fits. Asks first, with the licenses. */
 function DownloadButton({ engine: e, run }: { engine: EngineView; run: (work: Promise<unknown>) => void }) {
   const [asking, setAsking] = useState(false);
   if (!e.supported) return null;
@@ -73,7 +69,6 @@ function DownloadButton({ engine: e, run }: { engine: EngineView; run: (work: Pr
   );
 }
 
-/** A download that is needed, running or failed. */
 export function DownloadRow({ engine: e }: { engine: EngineView }) {
   const [error, run] = useAttempt();
   return (
@@ -113,7 +108,6 @@ export function SpeechModelRow({ ctx, label }: { ctx: Ctx; label: string }) {
   );
 }
 
-/** Every model: what it is good at, its files, and downloading or removing it. */
 function ModelsSheet({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   return (
     <Sheet
@@ -218,7 +212,6 @@ function Model({ engine: e, selected, onSelect }: { engine: EngineView; selected
   );
 }
 
-/** The graphics driver crashed on the last start, so Quill is on the CPU. */
 export function GpuNotice() {
   const [crashed, setCrashed] = useState(false);
   const [error, run] = useAttempt();

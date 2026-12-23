@@ -1,5 +1,3 @@
-// Recent dictations on Home: copy one, open it to see what Quill heard, or
-// clean it up again in another style.
 import { useEffect, useState, type MouseEvent } from "react";
 import { CaretDown, ClockCounterClockwise, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { api, on, type CleanupLevel, type HistoryEntry, type KnownApp, type Redone } from "../lib/api";
@@ -12,7 +10,6 @@ import { styleName, STYLES } from "./Writing";
 
 const FEW = 6;
 const PAGE = 20;
-/** The most the backend returns. */
 const MOST = 200;
 
 export function Recent({ ctx }: { ctx: Ctx }) {
@@ -99,7 +96,6 @@ function EntryRow({ entry, apps }: { entry: HistoryEntry; apps: KnownApp[] }) {
   const [open, setOpen] = useState(false);
   const app = findApp(entry.appExe, apps) ?? { exe: entry.appExe, name: entry.appName };
   const flip = (e: MouseEvent) => {
-    // Selecting text or using a control isn't asking to fold the row.
     if (getSelection()?.isCollapsed === false || (e.target as Element).closest("button, select")) return;
     setOpen(!open);
   };

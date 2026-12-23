@@ -1,4 +1,3 @@
-// Home: your week in numbers, recent dictations, and where you talk.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChartBar, Waveform } from "@phosphor-icons/react";
 import { api, type Insights } from "../lib/api";
@@ -47,7 +46,6 @@ export function Home({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** A canvas drawn once, and again when its size or `deps` change. */
 function Drawing({ className, draw, deps }: { className: string; draw: (canvas: HTMLCanvasElement) => void; deps: unknown[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -128,7 +126,6 @@ function Empty({ children }: { children: ReactNode }) {
 
 const SHADES = ["bg-fill", "bg-accent/30", "bg-accent/55", "bg-accent/80", "bg-[#8ea8ff]"];
 
-/** The last year, a square per day. A narrow window drops the oldest weeks. */
 function Streak({ insights: i }: { insights: Insights }) {
   const most = Math.max(1, ...i.heatmap.map((d) => d.words));
   const shade = (words: number) => SHADES[Math.ceil((words / most) * (SHADES.length - 1))];

@@ -2,10 +2,6 @@
 
 :root {
   color-scheme: dark;
-  /* Settings is a sheet of black glass. Windows blurs what is behind the
-     window, --bg tints it black, --wash lights it blue, and every other surface
-     is a thin veil on top. A darker --bg hides the glass; a lighter one makes
-     gray text hard to read over a white window. */
   --bg: rgb(5 6 9 / 0.55);
   --wash:
     radial-gradient(60% 34% at 0% 62%, rgb(45 84 220 / 0.14), transparent),
@@ -26,14 +22,12 @@
   --text-2: #cbced8;
   --accent: #4b74ff;
   --accent-soft: rgb(75 116 255 / 0.2);
-  /* Icons and marks: the accent, light enough to read on black. */
   --glow: #8ea8ff;
   --green: #32d74b;
   --orange: #ff9f0a;
   --red: #ff453a;
 }
 
-/* Windows' "Transparency effects" is off: the same window in solid black. */
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --bg: #090909;
@@ -76,7 +70,6 @@
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-/* The row under the pointer, or the one holding keyboard focus. */
 @custom-variant lit (&:is([data-lit], [data-lit] *));
 
 body {
@@ -84,7 +77,6 @@ body {
   line-height: 1.4;
 }
 
-/* The floating windows are sized in rem at 13px. */
 html:has(> body.overlay),
 body.overlay {
   font-size: 13px;
@@ -129,7 +121,6 @@ button {
   cursor: default;
 }
 
-/* A 1px edge that catches light at two corners. */
 .rim::after {
   content: "";
   position: absolute;
@@ -166,7 +157,6 @@ button {
   }
 }
 
-/* The dither, behind a row's own content. */
 .dither {
   position: absolute;
   right: 0;
@@ -176,7 +166,6 @@ button {
   pointer-events: none;
 }
 
-/* What More hides. */
 .fold {
   display: grid;
   grid-template-rows: 0fr;

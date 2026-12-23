@@ -1,5 +1,3 @@
-// First-run setup: how it works, shortcut and mode, pick and download a
-// speech model (required), done.
 import { useState, type ReactNode } from "react";
 import { Check, HandTap, Keyboard, Microphone, Power, ShieldCheck, Warning as WarningIcon, Waveform } from "@phosphor-icons/react";
 import { api, type ActivationMode, type EngineView } from "../lib/api";

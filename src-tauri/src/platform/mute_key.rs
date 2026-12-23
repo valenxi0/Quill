@@ -1,20 +1,16 @@
-//! Holds F13 down while Quill records, so a call app with "push to mute" bound
-//! to F13 (Discord, for one) keeps you muted for exactly that long. No
-//! keyboard has F13, so nothing else reacts to it, and holding it, unlike a
-//! toggle, never unmutes someone who was already muted.
-
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_F13,
 };
 
-/// Recordings holding the key. A new one can start before the last is dropped.
 static HOLDS: AtomicU32 = AtomicU32::new(0);
 
-/// The key stays down until this is dropped.
 pub struct Hold(());
 
+/// Discord's "push to mute" mutes for as long as its key is down, so unlike a
+/// toggle this never unmutes someone who was already muted. Few keyboards have
+/// F13, so other apps rarely react to it.
 pub fn hold() -> Hold {
     if HOLDS.fetch_add(1, SeqCst) == 0 {
         send(KEYBD_EVENT_FLAGS(0));
@@ -30,7 +26,6 @@ impl Drop for Hold {
     }
 }
 
-/// Lets go on exit, when a recording is never dropped.
 pub fn release() {
     if HOLDS.swap(0, SeqCst) > 0 {
         send(KEYEVENTF_KEYUP);

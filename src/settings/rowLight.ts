@@ -1,5 +1,3 @@
-// The row under the pointer lights up: its background, its icon and the
-// dither. Keyboard focus lights the row it is in, too.
 import { useEffect, type RefObject } from "react";
 import { setSwell } from "./dither";
 
@@ -32,7 +30,6 @@ export function useRowLight(page: RefObject<HTMLElement | null>) {
     root.addEventListener("pointerleave", onLeave);
     root.addEventListener("focusin", onFocus);
     root.addEventListener("focusout", onBlur);
-    // Nothing drifts behind another app's window.
     window.addEventListener("blur", onLeave);
     return () => {
       light(null, true);
