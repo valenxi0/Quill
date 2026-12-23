@@ -14,7 +14,7 @@
 - Ctrl+K searches every setting and shows its control in the results, so you can change it there.
 - Less waiting after longer dictations. Quill starts recognizing after 8 seconds of speech instead of 12, so less is left when you release.
 - Cleanup is up to about twice as fast on a GPU, most of all for long dictations. S1-mini writes the same text; Quill checks several words at a time instead of one. Without a GPU, cleanup is about three times as fast, and a few texts come out worded differently.
-- Quill keeps up better while a game or another heavy app runs. Recognition and cleanup use at most four processor cores, so one busy core no longer holds them up, and Windows runs Quill slightly ahead of other apps.
+- Quill keeps up while a game or another heavy app runs: beside a simulated game, a typical wait fell from 2.9 to 0.6 seconds. Recognition and cleanup use at most four processor cores, so one busy core no longer holds them up, and Windows runs Quill slightly ahead of other apps.
 - Vocabulary also catches words that sound like a term, such as "graphina" for Grafana, in English. Words in the dictionary are left alone.
 - The first dictation after Quill starts is quicker. Quill loads its models at launch instead of when you first speak, and loads both at once.
 - No more waiting for the models after a break. They stay loaded instead of unloading after 10 minutes. If a game or another app runs short of memory and you haven't dictated for 10 minutes, Quill gives its memory back, about 1 GB on the graphics card, and loads the models again by itself once there is room. Turning Quill off frees the memory at once.

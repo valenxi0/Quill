@@ -178,6 +178,15 @@ Parakeet and S1-mini use at most 4 threads (`SHARED_CORES`), because each step w
 
 "Go ahead of games on the GPU" (`gpu_first`) puts Quill's process in the realtime GPU scheduling class for the length of one cleanup. Without it, each decode waits behind the game's frames. It is off by default: with hardware GPU scheduling on, NVIDIA's video encoder can hang next to a realtime process, and OBS avoids the class for that reason.
 
+Wait after release, recognition and cleanup together, on a Ryzen 7 7800X3D with an RTX 3070 Ti. 30 recordings of 1 to 104 s, two rounds. The game is simulated: a full GPU, 2.8 GB of its memory, and four busy threads.
+
+| Median / 90th percentile | 0.3.2 | Now | With the switch |
+| --- | --- | --- | --- |
+| Idle PC | 0.50 / 0.76 s | 0.26 / 0.42 s | 0.26 / 0.42 s |
+| Beside a game | 2.90 / 6.01 s | 0.61 / 1.41 s | 0.40 / 0.71 s |
+
+Cleanup wrote the same text in all of them. Recognition differed in 18, all over 8 s long, from cutting sooner; against reference texts of 1,494 words it had 152 differences instead of 171.
+
 Known gaps: the deadline doesn't bound loading S1-mini or a llama decode already in flight, so one slow step can run past it. An answer appended after a question ("What is the capital of France? Paris.") passes the guard; S1-mini never wrote one in the eval.
 
 Development builds never register for login startup. Launch the installed release to reconcile the login setting and repair stale paths. Release login launches run quietly in the tray after onboarding.

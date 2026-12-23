@@ -251,6 +251,40 @@ export function paintShare(canvas: HTMLCanvasElement, share: number) {
   }
 }
 
+const RACE_AFTER_MS = 650;
+const RACE_MS = 1400;
+
+/** Waits as bars that fill at their true relative speed, the last one in blue. */
+export function raceBars(canvases: HTMLCanvasElement[], waits: number[]) {
+  const longest = Math.max(...waits);
+  const draw = (elapsed: number) =>
+    canvases.forEach((canvas, i) => {
+      const g = sized(canvas, canvas.clientWidth, canvas.clientHeight);
+      if (!g) return;
+      const share = waits[i]! / longest;
+      const full = Math.round(canvas.width * share);
+      const filled = full * Math.min(1, Math.max(0, elapsed) / (RACE_MS * share));
+      const blue = i === canvases.length - 1;
+      for (let x = 0; x < filled; x++) {
+        const along = x / full;
+        g.fillStyle = !blue ? "#5a5d6b" : along > 0.55 ? BRIGHT : DEEP;
+        const tone = blue ? 0.35 + 0.65 * along : 0.3 + 0.3 * along;
+        for (let y = 0; y < canvas.height; y++) if (inked(tone, x, y)) g.fillRect(x, y, 1, 1);
+      }
+    });
+  if (isStill()) {
+    draw(RACE_MS);
+    return () => {};
+  }
+  const start = performance.now() + RACE_AFTER_MS;
+  const stopRace = onTick(() => {
+    const elapsed = performance.now() - start;
+    draw(elapsed);
+    if (elapsed >= RACE_MS) stopRace();
+  });
+  return stopRace;
+}
+
 /** The app icon: a rounded tile with five bars cut out, as [center, half height]. */
 const TILE = { half: 23.5, corner: 11 };
 const BARS = [[-14, 5], [-7, 10], [0, 15], [7, 10], [14, 5]] as const;
@@ -266,6 +300,9 @@ const fromBox = (x: number, y: number, halfWidth: number, halfHeight: number, co
   return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - corner;
 };
 
+/** How much taller or shorter bar `i` is now, as if someone were speaking slowly. */
+const voice = (t: number, i: number) => Math.sin(t * 2.1 - i * 0.9) * 0.16 + Math.sin(t * 3.3 + i * 1.7) * 0.1;
+
 function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
   const { width, height } = canvas;
   const g = canvas.getContext("2d");
@@ -275,12 +312,13 @@ function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
   const centerX = width - 11;
   const centerY = height / 2 + 22;
   const breath = Math.sin(t * 0.9);
+  const bars = BARS.map(([center, half], i) => [center, half + voice(t, i) * half] as const);
   for (let py = 0; py < height; py++) {
     for (let px = 0; px < width; px++) {
       const x = px - centerX + 0.5;
       const y = py - centerY + 0.5;
       const [u, v] = [x / LOGO_SCALE, y / LOGO_SCALE];
-      if (BARS.some(([center, half]) => fromBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
+      if (bars.some(([center, half]) => fromBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
       const edge = fromBox(u, v, TILE.half, TILE.half, TILE.corner) * LOGO_SCALE;
       const drift = Math.sin(x * 0.085 + t * 0.7) * 0.05 + Math.sin(x * 0.031 - t * 0.45 + y * 0.2) * 0.05;
       const tone =

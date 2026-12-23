@@ -130,7 +130,7 @@ function microphones(saved: SavedDevice | null, avoid: boolean): Microphones {
 }
 
 const today = new Date();
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => d.toLocaleDateString("sv");
 const monday = new Date(today);
 monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 52 * 7);
 const insights: Insights = {
