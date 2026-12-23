@@ -2,10 +2,10 @@
 // clean it up again in another style.
 import { useEffect, useState, type MouseEvent } from "react";
 import { CaretDown, ClockCounterClockwise, MagnifyingGlass, X } from "@phosphor-icons/react";
-import { api, on, type CleanupLevel, type HistoryEntry, type Redone } from "../lib/api";
+import { api, on, type CleanupLevel, type HistoryEntry, type KnownApp, type Redone } from "../lib/api";
 import { shortWhen } from "../lib/format";
 import type { Ctx } from "./App";
-import { AppIcon, useKnownApps } from "./AppScope";
+import { AppIcon, findApp, useKnownApps } from "./AppScope";
 import { Confirm } from "./General";
 import { Button, Capsule, Card, CopyButton, cx, Heading, IconButton, Picker, Row, RowField, Warning } from "./ui";
 import { styleName, STYLES } from "./Writing";
@@ -18,6 +18,7 @@ const MOST = 200;
 export function Recent({ ctx }: { ctx: Ctx }) {
   const { settings, historyCount } = ctx.state;
   const { historyEnabled, historyRetention } = settings.voiceDictation;
+  const apps = useKnownApps();
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [limit, setLimit] = useState(FEW);
@@ -61,7 +62,7 @@ export function Recent({ ctx }: { ctx: Ctx }) {
           </div>
         )}
         {entries.map((entry) => (
-          <EntryRow key={entry.id} entry={entry} />
+          <EntryRow key={entry.id} entry={entry} apps={apps} />
         ))}
         {entries.length === 0 && (
           <p className="border-hairline px-3.5 py-3 text-text-2 [div+&]:border-t">{words ? "No transcripts match." : "Each dictation shows up here."}</p>
@@ -94,17 +95,16 @@ export function Recent({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function EntryRow({ entry }: { entry: HistoryEntry }) {
-  const apps = useKnownApps();
+function EntryRow({ entry, apps }: { entry: HistoryEntry; apps: KnownApp[] }) {
   const [open, setOpen] = useState(false);
-  const app = apps.find((a) => a.exe.toLowerCase() === entry.appExe.toLowerCase()) ?? { exe: entry.appExe, name: entry.appName };
+  const app = findApp(entry.appExe, apps) ?? { exe: entry.appExe, name: entry.appName };
   const flip = (e: MouseEvent) => {
     // Selecting text or using a control isn't asking to fold the row.
     if (getSelection()?.isCollapsed === false || (e.target as Element).closest("button, select")) return;
     setOpen(!open);
   };
   return (
-    <div data-row className="group/row relative isolate overflow-hidden border-hairline transition-[background-color] duration-[120ms] data-lit:bg-lit [&+&]:border-t [div+&]:border-t" onClick={flip}>
+    <div data-row className="group/row relative isolate overflow-hidden border-hairline transition-[background-color] duration-[120ms] data-lit:bg-lit [div+&]:border-t" onClick={flip}>
       <div className={cx("flex min-h-[46px] gap-[13px] px-3.5 py-[7px]", open ? "items-start" : "items-center")}>
         <span className={cx("flex w-[22px] shrink-0 justify-center", open && "mt-1")} title={app.name}>
           <AppIcon app={app} />

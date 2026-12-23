@@ -219,18 +219,6 @@ impl Stats {
                 month_seconds += s.seconds;
             }
         }
-        let wpm = |w: u64, s: f64| if s > 0.0 { w as f64 / (s / 60.0) } else { 0.0 };
-        let sparkline: Vec<f64> = self
-            .days
-            .values()
-            .filter(|d| d.sessions > 0 && d.seconds > 0.0)
-            .map(|d| wpm(d.words, d.seconds))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .take(14)
-            .rev()
-            .collect();
         let mut apps: Vec<AppInsight> = self
             .months
             .get(&this_month)
@@ -256,8 +244,7 @@ impl Stats {
             is_empty: self.is_empty(),
             week_words,
             week_saved_seconds: time_saved_seconds(week_words, week_seconds),
-            wpm: wpm(total_words, total_seconds),
-            sparkline,
+            wpm: if total_seconds > 0.0 { total_words as f64 / (total_seconds / 60.0) } else { 0.0 },
             month_saved_seconds: time_saved_seconds(month_words, month_seconds),
             total_words,
             since: self.since.map(day_key),
@@ -296,7 +283,6 @@ pub struct Insights {
     pub week_words: u64,
     pub week_saved_seconds: f64,
     pub wpm: f64,
-    pub sparkline: Vec<f64>,
     pub month_saved_seconds: f64,
     pub total_words: u64,
     pub since: Option<String>,

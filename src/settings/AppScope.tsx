@@ -15,8 +15,10 @@ export function useKnownApps() {
 /** An executable's file name, not a path. */
 export const isAppName = (exe: string) => /^[^\\/]+\.exe$/i.test(exe);
 
+export const findApp = (exe: string, apps: KnownApp[]) => apps.find((a) => a.exe.toLowerCase() === exe.toLowerCase());
+
 export function scopeName(exe: string | null | undefined, apps: KnownApp[]) {
-  return exe ? apps.find((a) => a.exe.toLowerCase() === exe.toLowerCase())?.name ?? exe : "All apps";
+  return exe ? findApp(exe, apps)?.name ?? exe : "All apps";
 }
 
 export function AppIcon({ app }: { app: KnownApp }) {
@@ -181,7 +183,7 @@ function AppPicker({ label, value, options, onChange, placeholder }: {
 export function AppScope({ value, onChange, anyApp = true }: { value: string | null; onChange: (value: string | null) => void; anyApp?: boolean }) {
   const apps = useKnownApps();
   const [custom, setCustom] = useState(false);
-  const selected = apps.find((app) => app.exe.toLowerCase() === value?.toLowerCase());
+  const selected = findApp(value ?? "", apps);
   const options: PickerOption[] = [
     ...(anyApp ? [{ value: "", label: "All apps", pinned: true }] : []),
     ...(value && !selected && !custom ? [{ value, label: value }] : []),

@@ -153,7 +153,6 @@ export interface EngineView {
   id: EngineId;
   title: string;
   badge: string;
-  badgeAccent: boolean;
   summary: string;
   languageNote: string;
   recognizer: "parakeet" | "whisper" | "cohere";
@@ -170,7 +169,6 @@ export interface EngineView {
 
 export interface Status {
   kind: "ready" | "off" | "unsupported" | "modelsMissing" | "micDenied" | "micUnavailable";
-  dot: "green" | "yellow" | "orange" | "gray";
   title: string;
   detail: string;
   hotkeyProblem: string | null;
@@ -273,7 +271,6 @@ export interface Insights {
   weekWords: number;
   weekSavedSeconds: number;
   wpm: number;
-  sparkline: number[];
   monthSavedSeconds: number;
   totalWords: number;
   since: string | null;

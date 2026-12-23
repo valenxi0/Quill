@@ -7,9 +7,9 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }
 
-export function Card({ children, className, ...rest }: { children: ReactNode; className?: string; role?: string; "aria-label"?: string }) {
+export function Card({ children, ...rest }: { children: ReactNode; role?: string; "aria-label"?: string }) {
   return (
-    <section className={cx("overflow-hidden rounded-[9px] border border-hairline bg-card", className)} {...rest}>
+    <section className="overflow-hidden rounded-[9px] border border-hairline bg-card" {...rest}>
       {children}
     </section>
   );
@@ -28,7 +28,7 @@ export function Heading({ children, right }: { children: ReactNode; right?: Reac
 export const ROW = "group/row relative isolate flex min-h-[46px] w-full items-center gap-[13px] overflow-hidden border-hairline px-3.5 py-[7px] text-left transition-[background-color] duration-[120ms] data-lit:bg-lit [&+&]:border-t";
 const ROW_ICON = "flex w-[18px] shrink-0 justify-center text-text-2 transition-[color] duration-[120ms] group-data-lit/row:text-glow";
 
-export interface RowProps {
+interface RowProps {
   icon?: Icon;
   /** In place of `icon`, such as an app's own. */
   mark?: ReactNode;
@@ -70,9 +70,8 @@ export function Row({ onClick, ...props }: RowProps & { onClick?: () => void }) 
 }
 
 /** A row that is itself a button. */
-export function RowButton({ children, className, tabIndex, ...rest }: {
+export function RowButton({ children, ...rest }: {
   children: ReactNode;
-  className?: string;
   onClick: () => void;
   tabIndex?: number;
   role?: string;
@@ -81,7 +80,7 @@ export function RowButton({ children, className, tabIndex, ...rest }: {
   "aria-controls"?: string;
 }) {
   return (
-    <button type="button" data-row tabIndex={tabIndex} className={cx(ROW, "outline-offset-[-2px]", className)} {...rest}>
+    <button type="button" data-row className={cx(ROW, "outline-offset-[-2px]")} {...rest}>
       {children}
     </button>
   );
@@ -173,17 +172,16 @@ export function radioKeys<T>(values: readonly T[], value: T, pick: (v: T) => voi
   };
 }
 
-export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
+export function Segmented<T extends string>({ label, value, options, onChange }: {
   label: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
-  disabled?: boolean;
 }) {
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   return (
     <div
-      className={cx("relative flex rounded-[8px] bg-fill p-[3px]", disabled && "pointer-events-none opacity-50")}
+      className="relative flex rounded-[8px] bg-fill p-[3px]"
       role="radiogroup"
       aria-label={label}
       onKeyDown={radioKeys(options.map((o) => o.value), value, onChange)}
@@ -197,7 +195,6 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
           key={o.value}
           type="button"
           role="radio"
-          disabled={disabled}
           aria-checked={o.value === value}
           tabIndex={o.value === value ? 0 : -1}
           onClick={() => onChange(o.value)}
@@ -239,13 +236,12 @@ export function Button({ children, onClick, kind = "default", disabled, title, t
   );
 }
 
-export function IconButton({ onClick, label, icon: Glyph, expanded }: { onClick: () => void; label: string; icon: Icon; expanded?: boolean }) {
+export function IconButton({ onClick, label, icon: Glyph }: { onClick: () => void; label: string; icon: Icon }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      aria-expanded={expanded}
       title={label}
       className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[7px] text-text-2 hover:bg-fill hover:text-text lit:text-text"
     >

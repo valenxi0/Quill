@@ -6,7 +6,7 @@ import { api, type ActivationMode, type EngineView } from "../lib/api";
 import { bytes } from "../lib/format";
 import type { Ctx } from "./App";
 import { CAPTURE_HINT, ShortcutKeys } from "./ShortcutKeys";
-import { downloadedSize, selectedEngine, totalSize } from "./SpeechModel";
+import { downloadedSize, failure, selectedEngine, totalSize } from "./SpeechModel";
 import { Button, Capsule, Card, cx, Heading, Keys, Progress, radioKeys, Row, RowButton, Segmented, ToggleRow, Warning } from "./ui";
 import { STYLES } from "./Writing";
 
@@ -161,7 +161,7 @@ function ModelStep({ ctx }: { ctx: Ctx }) {
 }
 
 function ModelChoice({ engine: e, selected, onSelect }: { engine: EngineView; selected: boolean; onSelect: () => void }) {
-  const failed = e.assets.flatMap((a) => (a.state.state === "failed" ? [a.state.message] : []))[0];
+  const failed = failure(e);
   const total = totalSize(e.assets);
   const done = downloadedSize(e.assets);
   return (

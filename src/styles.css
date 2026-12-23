@@ -29,7 +29,6 @@
   /* Icons and marks: the accent, light enough to read on black. */
   --glow: #8ea8ff;
   --green: #32d74b;
-  --yellow: #ffd60a;
   --orange: #ff9f0a;
   --red: #ff453a;
 }
@@ -71,7 +70,6 @@
   --color-accent-soft: var(--accent-soft);
   --color-glow: var(--glow);
   --color-ok: var(--green);
-  --color-warn: var(--yellow);
   --color-alert: var(--orange);
   --color-danger: var(--red);
   --shadow-edge: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--top-light);
@@ -223,13 +221,9 @@ input[type="range"]::-webkit-slider-thumb {
 select {
   color-scheme: dark;
 }
-select option,
-select optgroup {
+select option {
   background-color: var(--sheet);
   color: var(--text);
-}
-select option:disabled {
-  color: var(--text-2);
 }
 
 @layer base {

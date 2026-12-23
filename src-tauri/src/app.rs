@@ -54,7 +54,6 @@ pub fn open_settings(app: &AppHandle) {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub kind: &'static str,
-    pub dot: &'static str,
     pub title: String,
     pub detail: String,
     pub hotkey_problem: Option<String>,
@@ -161,9 +160,8 @@ impl Quill {
         let info = vd.engine.info();
         let hotkey_problem = self.hook_error.clone().or_else(|| vd.hotkey.problem());
         let engine_loading = self.engines.is_loading(vd.engine);
-        let base = |kind, dot, title: String, detail: String| Status {
+        let base = |kind, title: String, detail: String| Status {
             kind,
-            dot,
             title,
             detail,
             hotkey_problem: hotkey_problem.clone(),
@@ -174,11 +172,10 @@ impl Quill {
         };
         match self.controller.not_ready(&settings) {
             Some(NotReady::Off) => {
-                base("off", "gray", "Quill is off".into(), "Turn Quill on to dictate with your shortcut.".into())
+                base("off", "Quill is off".into(), "Turn Quill on to dictate with your shortcut.".into())
             }
             Some(NotReady::Unsupported) => base(
                 "unsupported",
-                "yellow",
                 format!("{} is not available in this build", info.title),
                 "Pick another speech model.".into(),
             ),
@@ -186,20 +183,19 @@ impl Quill {
                 let titles: Vec<&str> = assets.into_iter().map(|a| asset(a).title).collect();
                 base(
                     "modelsMissing",
-                    "yellow",
                     format!("{} is not downloaded", info.title),
                     format!("Download {}, or pick another speech model.", titles.join(" and ")),
                 )
             }
             Some(NotReady::MicDenied) => {
-                base("micDenied", "orange", "Microphone access is off for Quill".into(), MIC_DENIED_DETAIL.into())
+                base("micDenied", "Microphone access is off for Quill".into(), MIC_DENIED_DETAIL.into())
             }
             Some(NotReady::MicUnavailable) => {
-                base("micUnavailable", "orange", "No microphone available".into(), MIC_UNAVAILABLE_DETAIL.into())
+                base("micUnavailable", "No microphone available".into(), MIC_UNAVAILABLE_DETAIL.into())
             }
             None => Status {
                 engine_loaded: self.engines.recognizer_loaded(vd.engine),
-                ..base("ready", "green", format!("Ready · {}", vd.hotkey.display()), vd.activation_mode.detail().into())
+                ..base("ready", format!("Ready · {}", vd.hotkey.display()), vd.activation_mode.detail().into())
             },
         }
     }

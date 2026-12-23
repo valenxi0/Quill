@@ -2,7 +2,7 @@
 // and what it learned from your fixes.
 import { useEffect, useState } from "react";
 import { Ear, Lightbulb, PencilSimple, Plus, TextAa } from "@phosphor-icons/react";
-import { api, type CorrectionPair, type EntryKind, type VocabEntry } from "../lib/api";
+import { api, type CorrectionPair, type EntryKind, type KnownApp, type VocabEntry } from "../lib/api";
 import type { Ctx } from "./App";
 import { AppScope, isAppName, scopeName, useKnownApps } from "./AppScope";
 import { Group, toggle, type Setting } from "./setting";
@@ -88,8 +88,7 @@ const addWord: Setting = {
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
 /** A word you keep fixing, offered for the vocabulary. */
-function SuggestionRow({ ctx, pair }: { ctx: Ctx; pair: CorrectionPair }) {
-  const apps = useKnownApps();
+function SuggestionRow({ ctx, pair, apps }: { ctx: Ctx; pair: CorrectionPair; apps: KnownApp[] }) {
   const [editing, setEditing] = useState(false);
   const appExe = pair.appExe ?? null;
   const dismiss = () => api.dismissSuggestion(pair.from, pair.to, appExe);
@@ -117,8 +116,7 @@ function SuggestionRow({ ctx, pair }: { ctx: Ctx; pair: CorrectionPair }) {
   );
 }
 
-function EntryRow({ ctx, entry }: { ctx: Ctx; entry: VocabEntry }) {
-  const apps = useKnownApps();
+function EntryRow({ ctx, entry, apps }: { ctx: Ctx; entry: VocabEntry; apps: KnownApp[] }) {
   const [editing, setEditing] = useState(false);
   const written = entry.replacement.replace(/\s*\n\s*/g, " ");
   const used = ctx.state.dictionaryHits[entry.id] ?? 0;
@@ -224,7 +222,7 @@ export function Vocabulary({ ctx }: { ctx: Ctx }) {
       <Card>
         <addWord.Row ctx={ctx} label={addWord.label} />
         {ctx.state.suggestions.map((pair) => (
-          <SuggestionRow key={`${pair.appExe ?? ""}:${pair.from}:${pair.to}`} ctx={ctx} pair={pair} />
+          <SuggestionRow key={`${pair.appExe ?? ""}:${pair.from}:${pair.to}`} ctx={ctx} pair={pair} apps={apps} />
         ))}
       </Card>
       {scopes.length > 0 && (
@@ -244,7 +242,7 @@ export function Vocabulary({ ctx }: { ctx: Ctx }) {
       {shown.length > 0 && (
         <Card>
           {shown.map((entry) => (
-            <EntryRow key={entry.id} ctx={ctx} entry={entry} />
+            <EntryRow key={entry.id} ctx={ctx} entry={entry} apps={apps} />
           ))}
         </Card>
       )}

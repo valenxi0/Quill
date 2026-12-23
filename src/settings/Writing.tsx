@@ -15,7 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import type { AppStyle, CleanupLevel } from "../lib/api";
 import type { Ctx } from "./App";
-import { AppIcon, AppScope, isAppName, scopeName, useKnownApps } from "./AppScope";
+import { AppIcon, AppScope, findApp, isAppName, scopeName, useKnownApps } from "./AppScope";
 import { Group, More, toggle, type Setting } from "./setting";
 import { selectedEngine } from "./SpeechModel";
 import { Button, Card, Heading, Picker, radioKeys, Row, RowButton, Segmented, Sheet, ToggleRow, TrashButton, Warning } from "./ui";
@@ -79,7 +79,7 @@ const perApp: Setting = {
       <>
         {appStyles.map((s) => {
           const name = scopeName(s.appExe, apps);
-          const app = apps.find((a) => a.exe.toLowerCase() === s.appExe.toLowerCase());
+          const app = findApp(s.appExe, apps);
           return (
             <Row key={s.appExe} icon={AppWindow} mark={app?.icon ? <AppIcon app={app} /> : undefined} label={name}>
               <TrashButton label={`Remove ${name}`} onClick={() => save(appStyles.filter((x) => x !== s))} />

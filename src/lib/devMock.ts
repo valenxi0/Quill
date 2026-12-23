@@ -73,13 +73,13 @@ const asset = (id: string, title: string, size: number, state: unknown) => ({
 const state: UiState = {
   settings,
   defaults,
-  status: { kind: "ready", dot: "green", title: "Ready · Ctrl+Alt+M", detail: "Hold the shortcut while you speak. Release to finish.", hotkeyProblem: null, engineLoaded: true, engineLoading: false, warmError: null, hotwordsUnavailable: false },
+  status: { kind: "ready", title: "Ready · Ctrl+Alt+M", detail: "Hold the shortcut while you speak. Release to finish.", hotkeyProblem: null, engineLoaded: true, engineLoading: false, warmError: null, hotwordsUnavailable: false },
   engines: [
-    { id: "parakeetS1", title: "Parakeet + S1-mini", badge: "Best quality · Heaviest", badgeAccent: true, summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.", languageNote: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.", recognizer: "parakeet", hasCleanup: true, showsLanguagePicker: false, supported: true, ready: true, busy: false, hasData: true, englishOnly: false, updateAvailable: false,
+    { id: "parakeetS1", title: "Parakeet + S1-mini", badge: "Best quality · Heaviest", summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.", languageNote: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.", recognizer: "parakeet", hasCleanup: true, showsLanguagePicker: false, supported: true, ready: true, busy: false, hasData: true, englishOnly: false, updateAvailable: false,
       assets: [asset("parakeetTdt06bV3", "Parakeet TDT 0.6B v3", 670478772, { state: "downloaded" }), asset("s1Mini", "S1-mini", 484232348, { state: "downloaded" })] },
-    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", badgeAccent: false, summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: true, hasData: true, englishOnly: false, updateAvailable: false,
+    { id: "cohereTranscribe", title: "Cohere Transcribe", badge: "Experimental · Slow", summary: "Experimental. Strong on German, French, Spanish…", languageNote: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.", recognizer: "cohere", hasCleanup: false, showsLanguagePicker: true, supported: true, ready: false, busy: true, hasData: true, englishOnly: false, updateAvailable: false,
       assets: [asset("cohereTranscribe", "Cohere Transcribe 03-2026", 2888151330, { state: "downloading", fraction: 0.42, bytes: 1213023558, total: 2888151330 })] },
-    { id: "whisperTiny", title: "Whisper Tiny", badge: "Fastest · Lightest", badgeAccent: false, summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.", languageNote: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.", recognizer: "whisper", hasCleanup: false, showsLanguagePicker: false, supported: true, ready: false, busy: false, hasData: false, englishOnly: true, updateAvailable: false,
+    { id: "whisperTiny", title: "Whisper Tiny", badge: "Fastest · Lightest", summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.", languageNote: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.", recognizer: "whisper", hasCleanup: false, showsLanguagePicker: false, supported: true, ready: false, busy: false, hasData: false, englishOnly: true, updateAvailable: false,
       assets: [asset("whisperTinyEnglish", "Whisper tiny.en", 77704715, { state: "failed", message: "ggml-tiny.en.bin did not match its pinned checksum. Retry, or report the mismatch." })] },
   ] as UiState["engines"],
   languages: [["en", "English"], ["de", "German"], ["fr", "French"]],
@@ -134,7 +134,7 @@ const iso = (d: Date) => d.toLocaleDateString("sv");
 const monday = new Date(today);
 monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 52 * 7);
 const insights: Insights = {
-  isEmpty: false, weekWords: 1840, weekSavedSeconds: 1980, wpm: 152, sparkline: [120, 140, 131, 160, 152, 171, 149],
+  isEmpty: false, weekWords: 1840, weekSavedSeconds: 1980, wpm: 152,
   monthSavedSeconds: 7400, totalWords: 12480, since: "2026-08-02",
   apps: [],
   currentStreak: 6, longestStreak: 11,

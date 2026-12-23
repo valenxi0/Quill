@@ -66,7 +66,6 @@ pub struct EngineInfo {
     pub id: EngineId,
     pub title: &'static str,
     pub badge: &'static str,
-    pub badge_accent: bool,
     pub summary: &'static str,
     pub language_note: &'static str,
     pub recognizer: Recognizer,
@@ -84,7 +83,6 @@ pub const ENGINES: [EngineInfo; 5] = [
         id: EngineId::ParakeetS1,
         title: "Parakeet + S1-mini",
         badge: "Best quality · Heaviest",
-        badge_accent: true,
         summary: "Best English results. Parakeet recognizes speech; S1-mini by Superwhisper removes fillers and false starts and writes numbers, dates, and emails properly.",
         language_note: "Parakeet hears 25 European languages on its own. S1-mini cleanup runs on English; other languages are written as recognized.",
         recognizer: Recognizer::Parakeet,
@@ -97,7 +95,6 @@ pub const ENGINES: [EngineInfo; 5] = [
         id: EngineId::CohereTranscribe,
         title: "Cohere Transcribe",
         badge: "Experimental · Slow",
-        badge_accent: false,
         summary: "Experimental. Strong on German, French, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese, but takes several seconds per dictation on this PC. Pick your language on the Dictation page; Whisper Turbo is the faster multilingual choice.",
         language_note: "Cohere cannot detect the language: speech in another one comes out translated. Automatic follows your PC's language.",
         recognizer: Recognizer::Cohere,
@@ -110,7 +107,6 @@ pub const ENGINES: [EngineInfo; 5] = [
         id: EngineId::WhisperTurbo,
         title: "Whisper Turbo",
         badge: "Detects language · Large",
-        badge_accent: false,
         summary: "Hears which language you speak and writes it, across 99 languages. The multilingual pick: about two seconds per dictation, and a good fit if you switch languages.",
         language_note: "Automatic detects the language of each dictation.",
         recognizer: Recognizer::Whisper,
@@ -123,7 +119,6 @@ pub const ENGINES: [EngineInfo; 5] = [
         id: EngineId::WhisperBase,
         title: "Whisper Base",
         badge: "Balanced · Lighter",
-        badge_accent: false,
         summary: "Good accuracy for clear English speech with less memory and processing than the best-quality option.",
         language_note: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.",
         recognizer: Recognizer::Whisper,
@@ -136,7 +131,6 @@ pub const ENGINES: [EngineInfo; 5] = [
         id: EngineId::WhisperTiny,
         title: "Whisper Tiny",
         badge: "Fastest · Lightest",
-        badge_accent: false,
         summary: "Fastest and easiest on your PC, but trades recognition accuracy for its small footprint.",
         language_note: "English-only model (base.en / tiny.en). Use Whisper Turbo or Cohere Transcribe for other languages.",
         recognizer: Recognizer::Whisper,
@@ -292,7 +286,6 @@ mod tests {
     #[test]
     fn engine_table() {
         assert_eq!(ENGINES[0].id, EngineId::default());
-        assert!(ENGINES.iter().filter(|e| e.badge_accent).count() == 1);
         assert!(ENGINES.iter().all(|e| !e.summary.contains("Mac")));
     }
 }

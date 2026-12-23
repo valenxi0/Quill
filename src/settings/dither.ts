@@ -99,6 +99,8 @@ function measure(el: HTMLElement, s: Swell) {
     ]);
 }
 
+const driftAt = (x: number, y: number, t: number) => Math.sin(x * 0.085 + t * 0.7) * 0.05 + Math.sin(x * 0.031 - t * 0.45 + y * 0.2) * 0.05;
+
 function paint({ canvas, keepClear, reach, risen }: Swell, t: number) {
   const { width, height } = canvas;
   const g = canvas.getContext("2d");
@@ -110,7 +112,7 @@ function paint({ canvas, keepClear, reach, risen }: Swell, t: number) {
     for (let x = 0; x < width; x++) {
       const u = (width - x) / across;
       const v = (height - y) / (height * 1.05);
-      const drift = Math.sin(x * 0.085 + t * 0.7) * 0.05 + Math.sin(x * 0.031 - t * 0.45 + y * 0.2) * 0.05;
+      const drift = driftAt(x, y, t);
       let tone = Math.max(0, 1 - Math.hypot(u, v) + drift * (1 - u)) * 0.8 * strength;
       if (tone === 0) continue;
       for (const [left, right, top, bottom] of keepClear) {
@@ -216,17 +218,17 @@ const DEEP = "#3a5cc8";
 const TODAY = "#dfe6ff";
 const TRACK = "#4a4a50";
 
-function sized(canvas: HTMLCanvasElement, width: number, height: number) {
+function sized(canvas: HTMLCanvasElement) {
   const cell = cellSize();
-  canvas.width = Math.floor(width / cell);
-  canvas.height = Math.floor(height / cell);
+  canvas.width = Math.floor(canvas.clientWidth / cell);
+  canvas.height = Math.floor(canvas.clientHeight / cell);
   canvas.style.imageRendering = "pixelated";
   return canvas.getContext("2d");
 }
 
 /** A day's column, `share` (0 to 1) of the way up: dense on top, thinning down. */
 export function paintColumn(canvas: HTMLCanvasElement, share: number, today: boolean) {
-  const g = sized(canvas, canvas.clientWidth, canvas.clientHeight);
+  const g = sized(canvas);
   if (!g) return;
   const { width, height } = canvas;
   const tall = Math.max(2, Math.round(share * height));
@@ -240,7 +242,7 @@ export function paintColumn(canvas: HTMLCanvasElement, share: number, today: boo
 
 /** A share of the widest app (0 to 1), over a faint track. */
 export function paintShare(canvas: HTMLCanvasElement, share: number) {
-  const g = sized(canvas, canvas.clientWidth, canvas.clientHeight);
+  const g = sized(canvas);
   if (!g) return;
   const { width, height } = canvas;
   const filled = share * width;
@@ -259,7 +261,7 @@ export function raceBars(canvases: HTMLCanvasElement[], waits: number[]) {
   const longest = Math.max(...waits);
   const draw = (elapsed: number) =>
     canvases.forEach((canvas, i) => {
-      const g = sized(canvas, canvas.clientWidth, canvas.clientHeight);
+      const g = sized(canvas);
       if (!g) return;
       const share = waits[i]! / longest;
       const full = Math.round(canvas.width * share);
@@ -320,7 +322,7 @@ function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
       const [u, v] = [x / LOGO_SCALE, y / LOGO_SCALE];
       if (bars.some(([center, half]) => fromBox(u - center, v, BAR_WIDTH / 2, half, 2) <= 0)) continue;
       const edge = fromBox(u, v, TILE.half, TILE.half, TILE.corner) * LOGO_SCALE;
-      const drift = Math.sin(x * 0.085 + t * 0.7) * 0.05 + Math.sin(x * 0.031 - t * 0.45 + y * 0.2) * 0.05;
+      const drift = driftAt(x, y, t);
       const tone =
         edge <= 0
           ? // Fuller toward the bottom right.
@@ -335,10 +337,7 @@ function paintLogo(canvas: HTMLCanvasElement, t: number, risen: number) {
 
 /** The app icon in dither, breathing until the returned function is called. */
 export function breatheLogo(canvas: HTMLCanvasElement) {
-  const cell = cellSize();
-  canvas.width = Math.floor(canvas.clientWidth / cell);
-  canvas.height = Math.floor(canvas.clientHeight / cell);
-  canvas.style.imageRendering = "pixelated";
+  sized(canvas);
   if (isStill()) {
     paintLogo(canvas, 1, 1);
     return () => {};

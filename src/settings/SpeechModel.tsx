@@ -11,7 +11,7 @@ export const totalSize = (assets: AssetView[]) => assets.reduce((n, a) => n + a.
 export const downloadedSize = (assets: AssetView[]) =>
   assets.reduce((n, a) => n + (a.state.state === "downloaded" ? a.size : a.state.state === "downloading" ? a.state.bytes : 0), 0);
 const missing = (e: EngineView) => e.assets.filter((a) => a.state.state !== "downloaded");
-const failure = (e: EngineView) => e.assets.flatMap((a) => (a.state.state === "failed" ? [a.state.message] : []))[0];
+export const failure = (e: EngineView) => e.assets.flatMap((a) => (a.state.state === "failed" ? [a.state.message] : []))[0];
 
 export const selectedEngine = (ctx: Ctx) => ctx.state.engines.find((e) => e.id === ctx.state.settings.voiceDictation.engine);
 
