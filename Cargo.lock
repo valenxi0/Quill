@@ -3477,6 +3477,7 @@ dependencies = [
  "futures-util",
  "hex",
  "llama-cpp-2",
+ "llama-cpp-sys-2",
  "log",
  "parking_lot",
  "png 0.18.1",

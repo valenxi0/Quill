@@ -21,7 +21,7 @@ default = ["whisper", "sherpa", "llama", "vulkan"]
 # Engine backends; each pulls in a native runtime.
 whisper = ["dep:whisper-rs", "llama"]
 sherpa = ["dep:sherpa-onnx"]
-llama = ["dep:llama-cpp-2", "dep:encoding_rs"]
+llama = ["dep:llama-cpp-2", "dep:llama-cpp-sys-2", "dep:encoding_rs"]
 # GPU offload for whisper.cpp and llama.cpp; CPU is always the fallback.
 vulkan = ["whisper-rs?/vulkan", "llama-cpp-2?/vulkan"]
 bench = []
@@ -55,6 +55,8 @@ png = "0.18"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time"] }
 whisper-rs = { version = "0.16", optional = true, features = ["log_backend"] }
 llama-cpp-2 = { version = "=0.1.157", optional = true, default-features = false }
+# For the one context setting llama-cpp-2 has no method for.
+llama-cpp-sys-2 = { version = "=0.1.157", optional = true, default-features = false }
 encoding_rs = { version = "0.8", optional = true }
 # `shared`: the prebuilt static archive uses the static CRT and can't link
 # next to llama.cpp. Ships sherpa-onnx-c-api.dll, sherpa-onnx-cxx-api.dll,

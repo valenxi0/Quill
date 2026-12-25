@@ -27,6 +27,9 @@ use super::{gpu, TextCleaner};
 const N_CTX: u32 = 4096;
 const N_BATCH: u32 = 2048;
 const MAX_OUTPUT: usize = 1024;
+/// One token and its draft, with room for longer drafts in the benchmark.
+const LOGITS: u32 = 64;
+const _: () = assert!(LOGITS as usize > MAX_DRAFT_TOKENS);
 
 fn time_limit(prompt: usize, budget: usize) -> Duration {
     CALL_BASE + PROMPT_TOKEN * prompt as u32 + OUTPUT_TOKEN * budget as u32
@@ -125,6 +128,16 @@ fn has_gpu() -> bool {
         .any(|d| matches!(d.device_type, LlamaBackendDeviceType::Gpu | LlamaBackendDeviceType::IntegratedGpu))
 }
 
+/// Only the last prompt token and drafted tokens are asked for logits. Left
+/// alone, llama.cpp sets aside room on the GPU for those of 512 tokens, 275 MB more.
+fn limit_logits(params: &mut LlamaContextParams) {
+    use llama_cpp_sys_2::llama_context_params;
+    const _: () = assert!(size_of::<LlamaContextParams>() == size_of::<llama_context_params>());
+    // SAFETY: `LlamaContextParams` holds only this struct, but has no method
+    // for the field.
+    unsafe { (*(&raw mut *params).cast::<llama_context_params>()).n_outputs_max = LOGITS };
+}
+
 fn failed(e: impl ToString) -> CleanError {
     CleanError::Failed(e.to_string())
 }
@@ -162,11 +175,12 @@ impl TextCleaner for S1Mini {
             }
             Err(e) => return Err(e),
         };
-        let params = LlamaContextParams::default()
+        let mut params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(N_CTX))
             .with_n_batch(N_BATCH)
             .with_n_threads(self.threads as i32)
             .with_n_threads_batch(self.threads as i32);
+        limit_logits(&mut params);
         // SAFETY: the model is boxed (stable address) and outlives the
         // context: `Loaded` drops `ctx` before `model`.
         let model_ref: &'static LlamaModel = unsafe { &*(model.as_ref() as *const LlamaModel) };
