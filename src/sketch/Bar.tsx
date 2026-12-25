@@ -21,14 +21,19 @@ export default function Bar() {
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const un = on("sketch-view", setView);
+    // The hidden window still counts as visible, so nothing may keep moving in it.
+    const subs = [on("sketch-view", setView), on("sketch-end", () => setView(null))];
     api.sketchState().then((v) => v && setView(v));
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => {
-      un.then((f) => f());
-      clearInterval(timer);
-    };
+    return () => subs.forEach((p) => p.then((f) => f()));
   }, []);
+
+  const running = view != null;
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [running]);
 
   if (!view) return null;
   const marks = view.marks === 0 ? "" : ` · ${view.marks} mark${view.marks === 1 ? "" : "s"}`;

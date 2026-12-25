@@ -195,7 +195,10 @@ impl Session {
             v.pen_on = pen_on;
             v.clone()
         };
-        self.shell.sketch_view(&view);
+        // A click just as the Sketch ends must not start the hidden bar again.
+        if !self.stopped.load(SeqCst) {
+            self.shell.sketch_view(&view);
+        }
     }
 
     pub fn toggle_pen(&self) {

@@ -137,7 +137,9 @@ pub fn hide(app: &AppHandle) {
         *BAR_SPOT.lock() = Some(rect);
     }
     pill_capturable(app, true);
-    let _ = app.emit_to(INK, "sketch-end", ());
+    for label in [INK, BAR] {
+        let _ = app.emit_to(label, "sketch-end", ());
+    }
     floating::set_clickable(app, INK, false);
     let number = SHOWN.load(SeqCst);
     let app = app.clone();

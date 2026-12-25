@@ -73,7 +73,7 @@ export default function Ink() {
         transition: active ? "opacity 700ms ease-out" : "opacity 350ms ease-in",
       }}
     >
-      <Glow strong={pen} />
+      <Glow strong={pen} moving={active} />
       <svg className="absolute inset-0 h-full w-full" fill="none" stroke={INK} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
         {marks.map((m) => (
           <g key={m.id} style={{ animation: `sketch-mark-fade ${FADE_MS}ms ease-in ${HOLD_MS}ms forwards` }}>
@@ -90,8 +90,9 @@ export default function Ink() {
 }
 
 /** A soft red light fading in from every edge. Stronger while Draw is on,
- * since clicks no longer reach the apps. */
-function Glow({ strong }: { strong: boolean }) {
+ * since clicks no longer reach the apps. Still between Sketches: the hidden
+ * window would go on drawing it. */
+function Glow({ strong, moving }: { strong: boolean; moving: boolean }) {
   const depth = strong ? 64 : 44;
   const edge = strong ? 0.42 : 0.26;
   const middle = strong ? 0.12 : 0.07;
@@ -99,7 +100,7 @@ function Glow({ strong }: { strong: boolean }) {
     `linear-gradient(${dir}, rgb(255 59 48 / ${edge}) 0%, rgb(255 59 48 / ${middle}) 35%, rgb(255 59 48 / 0) 100%)`;
   const base = "absolute transition-[width,height] duration-200";
   return (
-    <div className="absolute inset-0" style={{ animation: "sketch-breathe 1.8s ease-in-out infinite alternate" }}>
+    <div className="absolute inset-0" style={{ animation: "sketch-breathe 1.8s ease-in-out infinite alternate", animationPlayState: moving ? "running" : "paused" }}>
       <div className={`${base} inset-x-0 top-0`} style={{ height: depth, background: stops("to bottom") }} />
       <div className={`${base} inset-x-0 bottom-0`} style={{ height: depth, background: stops("to top") }} />
       <div className={`${base} inset-y-0 left-0`} style={{ width: depth, background: stops("to right") }} />
