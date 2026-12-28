@@ -47,7 +47,20 @@ impl Window {
         let (min, search) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
         let context = parts.next().map_or(Some(CONTEXT_SECONDS), |c| c.parse().ok())?;
         let last = parts.next().map_or(Some(LAST_CONTEXT_SECONDS.min(context)), |l| l.parse().ok())?;
-        Some(Self { min, search, context, last })
+        let window = Self { min, search, context, last };
+        (parts.next().is_none() && [min, search, context, last].iter().all(|v| v.is_finite() && *v >= 0.0)).then_some(window)
+    }
+}
+
+#[test]
+fn invalid_segment_options_fail_before_loading_models() {
+    for flag in ["--limit", "--threads"] {
+        let error = run(&[".".into(), flag.into(), "0".into()]).unwrap_err();
+        assert_eq!(error, format!("{flag} needs a positive integer"));
+    }
+    assert!(Window::parse("4/2/0/0").is_some());
+    for value in ["NaN/1", "2/-1", "1/2/3/4/5"] {
+        assert!(Window::parse(value).is_none());
     }
 }
 
@@ -93,8 +106,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .collect::<Option<_>>()
                     .ok_or("--windows needs min/search[/again[/last]],…")?;
             }
-            "--limit" => limit = it.next().and_then(|n| n.parse().ok()).ok_or("--limit needs a number")?,
-            "--threads" => few_threads = Some(it.next().and_then(|n| n.parse().ok()).ok_or("--threads needs a number")?),
+            "--limit" => limit = super::positive_count(a, it.next().ok_or("--limit needs a number")?)?,
+            "--threads" => few_threads = Some(super::positive_count(a, it.next().ok_or("--threads needs a number")?)?),
             "--shard" => {
                 shard = it
                     .next()
@@ -112,6 +125,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let step = clips.len().div_ceil(limit).max(1);
     let clips: Vec<_> = clips.into_iter().step_by(step).skip(shard.0).step_by(shard.1).collect();
 
+    if clips.is_empty() {
+        return Err("no clips to benchmark in this shard".into());
+    }
     let models = ModelManager::new(crate::paths::models_dir(), || {});
     let host = match few_threads {
         Some(n) => EngineHost::with_few_threads(models, threads, n),

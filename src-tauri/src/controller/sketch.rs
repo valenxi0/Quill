@@ -297,7 +297,7 @@ impl Controller {
         }
         if pasted {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
-            pasted = paste_in_pieces(&cfg.target, &chunks, || still_current() && cfg.target.is_alive()).is_some();
+            pasted = paste_in_pieces(&cfg.target, &chunks, || still_current() && cfg.target.is_alive(), paste::set_clipboard_text).is_some();
         }
         if !still_current() {
             return;

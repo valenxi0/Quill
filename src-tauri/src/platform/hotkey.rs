@@ -61,6 +61,16 @@ impl Trigger {
         }
     }
 
+    fn suspend(&self) {
+        self.down.store(false, SeqCst);
+        // Disabling Quill uninstalls the mouse hook, so the release may
+        // never arrive. Unlike a held keyboard key a button cannot repeat.
+        if matches!(self.vk.load(SeqCst), quill_core::settings::VK_XBUTTON1 | quill_core::settings::VK_XBUTTON2) {
+            self.latched.store(false, SeqCst);
+            self.chorded.store(false, SeqCst);
+        }
+    }
+
     fn is_lone(&self) -> bool {
         Hotkey { vk: self.vk.load(SeqCst), modifiers: self.mods.load(SeqCst) }.is_lone_modifier()
     }
@@ -166,8 +176,8 @@ impl HotkeyHook {
         let s = Self::shared();
         s.suspended.store(suspended, SeqCst);
         if suspended {
-            s.dictate.down.store(false, SeqCst);
-            s.raw.down.store(false, SeqCst);
+            s.dictate.suspend();
+            s.raw.suspend();
         }
     }
 
@@ -496,6 +506,18 @@ mod tests {
             sketching: AtomicBool::new(false),
             tx,
         }, rx)
+    }
+
+    #[test]
+    fn mouse_release_can_be_missed_while_the_hook_is_uninstalled() {
+        let (s, rx) = shared();
+        let vk = quill_core::settings::VK_XBUTTON1;
+        s.dictate.set(Some(Hotkey { vk, modifiers: 0 }));
+        assert!(handle(&s, vk, WM_KEYDOWN));
+        rx.try_recv().unwrap();
+        s.dictate.suspend();
+        assert!(handle(&s, vk, WM_KEYDOWN));
+        rx.try_recv().unwrap();
     }
 
     #[test]

@@ -14,8 +14,28 @@ use quill_core::text::directive::Directive;
 use quill_core::text::numbers::default_itn;
 
 use super::percentile;
-use crate::engines::s1::{Lookup, S1Mini};
+use crate::engines::s1::{Lookup, S1Mini, LOGITS};
 use crate::engines::TextCleaner;
+
+fn parse_lookup(value: &str) -> Option<Lookup> {
+    let mut fields = value.split('/');
+    let lookup = Lookup {
+        match_tokens: fields.next()?.parse().ok()?,
+        max_draft: fields.next()?.parse().ok()?,
+        margin: fields.next()?.parse().ok()?,
+    };
+    // The batch also needs one output for the token preceding the draft.
+    (fields.next().is_none() && lookup.match_tokens > 0 && lookup.max_draft < LOGITS as usize
+        && lookup.margin.is_finite() && lookup.margin >= 0.0).then_some(lookup)
+}
+
+#[test]
+fn lookup_reserves_one_logit_and_rejects_malformed_fields() {
+    assert!(parse_lookup("1/63/0").is_some());
+    for value in ["0/1/0", "1/64/0", "1/1/NaN", "1/1/-1", "1/1/0/1"] {
+        assert!(parse_lookup(value).is_none());
+    }
+}
 
 fn median(v: &[f64]) -> f64 {
     let mut v = v.to_vec();
@@ -34,13 +54,9 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
             "--drafts" => {
                 ways = v
                     .split(',')
-                    .map(|w| {
-                        let mut n = w.split('/');
-                        let mut next = || n.next();
-                        Some(Some(Lookup { match_tokens: next()?.parse().ok()?, max_draft: next()?.parse().ok()?, margin: next()?.parse().ok()? }))
-                    })
+                    .map(|w| parse_lookup(w).map(Some))
                     .collect::<Option<_>>()
-                    .ok_or("--drafts needs match/draft/margin,…")?;
+                    .ok_or_else(|| format!("--drafts needs match/draft/margin with match > 0, draft < {LOGITS} and finite margin >= 0"))?;
             }
             "--passes" => passes = super::positive_count(a, v)?,
             "--limit" => limit = super::positive_count(a, v)?,
