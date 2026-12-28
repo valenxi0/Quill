@@ -113,11 +113,15 @@ export interface SketchSettings {
   enabled: boolean;
   hotkey: Hotkey;
   drawKey: DrawKey;
+  capture: "marks" | "clicks" | "automatic";
+  paste: "overview" | "frames" | "zooms";
+  retention: "hour" | "day" | "week";
 }
 
 /** What the Sketch bar shows. */
 export interface SketchView {
   marks: number;
+  frameLimit: number | null;
   penOn: boolean;
   drawKey: string;
   finishShortcut: string;

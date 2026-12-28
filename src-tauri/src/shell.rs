@@ -19,7 +19,7 @@ pub trait Shell: Send + Sync {
     /// Sketch: show the ink layer and the bar on `monitor`.
     fn sketch_show(&self, monitor: &Monitor, view: &SketchView);
     fn sketch_view(&self, view: &SketchView);
-    /// The stroke being drawn, in the ink layer's CSS pixels; empty clears it.
+    /// New points since the previous batch, in the ink layer's CSS pixels; empty clears it.
     fn sketch_live(&self, points: &[(f32, f32)]);
     /// A finished mark and its "0:15" tag.
     fn sketch_commit(&self, points: &[(f32, f32)], label: &str);

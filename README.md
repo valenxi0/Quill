@@ -41,7 +41,11 @@ In the middle of a sentence Quill starts lowercase and drops a full stop the sen
 
 Quill processes audio in memory and discards it after transcription, unless you turn on Keep recordings. Recognition and cleanup do not send audio or text to a server. Downloads and update checks need an internet connection.
 
-Sketch screenshots are saved on your PC, in `%LOCALAPPDATA%\Quill\Sketches`, for 24 hours.
+Sketch screenshots are saved on your PC, in `%LOCALAPPDATA%\Quill\Sketches`, for 24 hours by default. Under **Dictation > Sketch**, choose 1 hour, 24 hours, or 7 days. The setting also applies to existing Sketch folders. Quill checks for expired folders on launch and every five minutes while running.
+
+**Capture** lets you keep only marked screens, include clicks, or also include the starting screen and settled changes (Automatic). Quill skips similar screenshots and prioritizes marks. With a manual capture mode and no screenshots, it pastes just your words.
+
+**Paste format** controls the attachments. Choose Overview for one sheet, Individual screenshots for separate images, or Screenshots with zooms for extra close-ups. Overview keeps the individual files in the same folder. Terminals receive paths to the selected images.
 
 Insights store counts on your PC, including words dictated and the app you used. Transcript history is off by default. If you enable it, Quill keeps what it heard and what it pasted on your PC for a day, a week, or a month (a day unless you change it). You can search it and redo any entry in another style. Keep recordings, also off by default, saves the audio with each entry so you can play it back. A recording is deleted together with its entry. You can turn both features off in Settings.
 

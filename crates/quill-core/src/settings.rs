@@ -388,6 +388,33 @@ impl DrawKey {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SketchCapture {
+    Marks,
+    Clicks,
+    #[default]
+    Automatic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SketchPaste {
+    Overview,
+    Frames,
+    #[default]
+    Zooms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SketchRetention {
+    Hour,
+    Week,
+    #[default]
+    Day,
+}
+
 /// Sketch: talk while marking up the screen, then paste the screenshots
 /// and the transcript together.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -397,6 +424,9 @@ pub struct SketchSettings {
     /// Starts and finishes a Sketch.
     pub hotkey: Hotkey,
     pub draw_key: DrawKey,
+    pub capture: SketchCapture,
+    pub paste: SketchPaste,
+    pub retention: SketchRetention,
 }
 
 impl SketchSettings {
@@ -407,6 +437,9 @@ impl SketchSettings {
 
     /// Why `hotkey` can't start a Sketch, if it can't.
     pub fn hotkey_problem(hotkey: &Hotkey, dictation: &Hotkey) -> Option<String> {
+        if hotkey.vk == 0x5A && hotkey.modifiers == modifiers::CTRL {
+            return Some("Ctrl+Z undoes a Sketch mark. Choose another shortcut.".into());
+        }
         if hotkey == dictation {
             return Some("Sketch needs a different shortcut from dictation.".into());
         }
@@ -419,7 +452,10 @@ impl SketchSettings {
 
 impl Default for SketchSettings {
     fn default() -> Self {
-        Self { enabled: true, hotkey: Self::default_hotkey(), draw_key: DrawKey::Shift }
+        Self {
+            enabled: true, hotkey: Self::default_hotkey(), draw_key: DrawKey::Shift,
+            capture: SketchCapture::default(), paste: SketchPaste::default(), retention: SketchRetention::default(),
+        }
     }
 }
 
@@ -572,6 +608,13 @@ mod tests {
         // Settings saved before Sketch existed still load.
         let old: Settings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert_eq!(old.sketch, SketchSettings::default());
+        let old: SketchSettings = serde_json::from_str(r#"{"enabled":false,"drawKey":"alt"}"#).unwrap();
+        assert_eq!(old, SketchSettings { enabled: false, draw_key: DrawKey::Alt, ..sketch });
+        assert_eq!(json["sketch"]["capture"], "automatic");
+        assert_eq!(json["sketch"]["paste"], "zooms");
+        assert_eq!(json["sketch"]["retention"], "day");
+        let undo = Hotkey { vk: 0x5A, modifiers: modifiers::CTRL };
+        assert!(Settings::default().shortcut_problem(ShortcutSlot::Sketch, &undo).is_some());
     }
 
     #[test]

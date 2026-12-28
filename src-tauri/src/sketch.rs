@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use quill_core::speech::SAMPLE_RATE;
-use quill_core::settings::DrawKey;
+use quill_core::settings::{SketchCapture, SketchSettings};
 use quill_core::sketch::{
     clock, steady, stroke_length, ChangeWatcher, Image, Moment, MomentKind, Place, Point, Stroke, MAXIMUM_FRAMES,
     MINIMUM_STROKE_LENGTH,
@@ -32,6 +32,7 @@ use crate::shell::Shell;
 #[serde(rename_all = "camelCase")]
 pub struct SketchView {
     pub marks: usize,
+    pub frame_limit: Option<usize>,
     pub pen_on: bool,
     pub draw_key: String,
     pub finish_shortcut: String,
@@ -63,17 +64,11 @@ struct Frame {
     shots: u64,
 }
 
-struct Click {
-    sample: usize,
-    point: Point,
-    place: Place,
-    image: Option<Arc<Image>>,
-}
-
-struct Change {
-    sample: usize,
-    image: Arc<Image>,
-    place: Place,
+// Reserve a slot for each marked screen, including captures still in flight.
+// A single monitor image is the minimum working set.
+fn capacity(width: usize, height: usize) -> usize {
+    const BYTES: usize = 384 * 1024 * 1024;
+    (BYTES / (width * height * 4).max(1)).clamp(1, 32)
 }
 
 #[derive(Default)]
@@ -83,19 +78,73 @@ struct Inner {
     /// Where the pointer really is; the ink trails it a little.
     pointer: Point,
     drawing_start: usize,
-    live_dirty: bool,
+    sent: usize,
     screen_changed: bool,
     pen_on: bool,
     pen_down: bool,
-    clicks: Vec<Click>,
-    changes: Vec<Change>,
-    start_shot: Option<Arc<Image>>,
+    candidates: Vec<Moment>,
+    slots: usize,
+    next_shot: u64,
     start_place: Place,
+}
+
+impl Inner {
+    /// Called after adding one screen. Prefer recent clicks over automatic
+    /// captures. Never evict ink.
+    fn trim(&mut self) -> Option<usize> {
+        if self.frames.len() + self.candidates.len() <= self.slots {
+            return None;
+        }
+        let (index, _) = self.candidates.iter().enumerate().min_by_key(|(_, m)| m.kind)?;
+        self.candidates.remove(index);
+        Some(index)
+    }
+
+    fn retain(&mut self, moment: Moment) -> bool {
+        let i = self.candidates.partition_point(|m| m.sample <= moment.sample);
+        // Only merge consecutive events of the same kind. A mark in between
+        // may need both screens for the transcript.
+        if i > 0 {
+            let previous = &self.candidates[i - 1];
+            if previous.kind == moment.kind
+                && !self.frames.iter().flat_map(|f| &f.strokes).any(|s| (previous.sample..=moment.sample).contains(&s.start_sample))
+                && quill_core::sketch::same_screen(&previous.image, &moment.image)
+            {
+                return false;
+            }
+        }
+        self.candidates.insert(i, moment);
+        self.trim() != Some(i)
+    }
+
+    fn limit(&self) -> Option<usize> {
+        let limit = self.slots.min(MAXIMUM_FRAMES);
+        (self.frames.len() >= limit && self.screen_changed).then_some(limit)
+    }
+
+    fn mark(&mut self, stroke: Stroke) -> Option<(usize, bool, u64)> {
+        if self.limit().is_some() {
+            return None;
+        }
+        if self.screen_changed || self.frames.is_empty() {
+            self.frames.push(Frame { image: None, strokes: Vec::new(), place: Place::default(), shots: 0 });
+            self.screen_changed = false;
+            let _ = self.trim();
+        }
+        self.next_shot += 1;
+        let index = self.frames.len() - 1;
+        let frame = &mut self.frames[index];
+        frame.strokes.push(stroke);
+        frame.shots = self.next_shot;
+        Some((index, frame.strokes.len() == 1, frame.shots))
+    }
 }
 
 pub struct Session {
     shell: Arc<dyn Shell>,
     pub monitor: Monitor,
+    pub settings: SketchSettings,
+    capture_lock: Arc<Mutex<()>>,
     clock: Box<dyn Fn() -> usize + Send + Sync>,
     started: Instant,
     start_sample: usize,
@@ -109,6 +158,7 @@ pub struct Session {
 /// Everything worth considering for the screenshots.
 pub struct Capture {
     pub moments: Vec<Moment>,
+    pub missing_marks: bool,
     pub monitor: Monitor,
 }
 
@@ -118,26 +168,32 @@ impl Session {
     pub fn start(
         shell: Arc<dyn Shell>,
         monitor: Monitor,
-        draw_key: DrawKey,
-        finish_shortcut: String,
+        settings: SketchSettings,
         clock: impl Fn() -> usize + Send + Sync + 'static,
     ) -> anyhow::Result<Arc<Session>> {
         let start_sample = clock();
         let view = SketchView {
             marks: 0,
+            frame_limit: None,
             pen_on: false,
-            draw_key: draw_key.name().into(),
-            finish_shortcut,
+            draw_key: settings.draw_key.name().into(),
+            finish_shortcut: settings.hotkey.display(),
             started_at: chrono::Utc::now().timestamp_millis(),
         };
         let session = Arc::new(Session {
             shell,
             monitor,
+            settings,
+            capture_lock: Arc::new(Mutex::new(())),
             clock: Box::new(clock),
             started: Instant::now(),
             start_sample,
             view: Mutex::new(view.clone()),
-            inner: Arc::new(Mutex::new(Inner { screen_changed: true, start_place: screen::front_place(), ..Default::default() })),
+            inner: Arc::new(Mutex::new(Inner {
+                screen_changed: true, start_place: screen::front_place(),
+                slots: capacity(monitor.width as usize, monitor.height as usize),
+                ..Default::default()
+            })),
             hook: Mutex::new(None),
             stopped: AtomicBool::new(false),
             threads: Mutex::new(Vec::new()),
@@ -145,7 +201,7 @@ impl Session {
         session.shell.sketch_show(&monitor, &view);
 
         let (tx, rx) = channel();
-        *session.hook.lock() = Some(MouseHook::install(draw_key.modifier(), tx)?);
+        *session.hook.lock() = Some(MouseHook::install(session.settings.draw_key.modifier(), tx)?);
         let me = session.clone();
         // The live stroke goes out once a frame, not once per mouse event:
         // a 1000 Hz mouse would otherwise flood the ink window.
@@ -165,18 +221,18 @@ impl Session {
             }
         })?;
         let me = session.clone();
-        let watcher = std::thread::Builder::new().name("quill-sketch-watch".into()).spawn(move || me.watch())?;
-        // The screen before anything happens, for words said before the first
-        // mark or click.
-        let me = session.clone();
-        let first = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(600));
-            if !me.stopped.load(SeqCst) {
-                let shot = screen::capture(&me.monitor).map(Arc::new);
-                me.inner.lock().start_shot = shot;
-            }
-        });
-        session.threads.lock().extend([input, watcher, first]);
+        let watcher = std::thread::Builder::new().name("quill-sketch-watch".into()).spawn(move || me.watch()).inspect_err(|_| session.stop())?;
+        session.threads.lock().extend([input, watcher]);
+        if session.settings.capture == SketchCapture::Automatic {
+            let me = session.clone();
+            let first = std::thread::spawn(move || {
+                std::thread::park_timeout(Duration::from_millis(600));
+                if !me.stopped.load(SeqCst) {
+                    me.capture_candidate(MomentKind::Start, me.start_sample, None);
+                }
+            });
+            session.threads.lock().push(first);
+        }
         Ok(session)
     }
 
@@ -185,13 +241,14 @@ impl Session {
     }
 
     fn publish(&self) {
-        let (marks, pen_on) = {
+        let (marks, pen_on, limit) = {
             let inner = self.inner.lock();
-            (inner.frames.iter().map(|f| f.strokes.len()).sum(), inner.pen_on)
+            (inner.frames.iter().map(|f| f.strokes.len()).sum(), inner.pen_on, inner.limit())
         };
         let view = {
             let mut v = self.view.lock();
             v.marks = marks;
+            v.frame_limit = limit;
             v.pen_on = pen_on;
             v.clone()
         };
@@ -221,9 +278,7 @@ impl Session {
             inner.frames[i].strokes.pop();
             if inner.frames[i].strokes.is_empty() {
                 inner.frames.remove(i);
-                if inner.frames.is_empty() {
-                    inner.screen_changed = true;
-                }
+                inner.screen_changed = true;
             }
         }
         self.shell.sketch_undo();
@@ -248,7 +303,19 @@ impl Session {
         x >= l && x < r && y >= t && y < b
     }
 
-    fn handle(&self, event: MouseEvent) {
+    fn changed(&self) {
+        let warn = {
+            let mut inner = self.inner.lock();
+            let new = !inner.screen_changed;
+            inner.screen_changed = true;
+            new && inner.limit().is_some()
+        };
+        if warn {
+            self.publish();
+        }
+    }
+
+    fn handle(self: &Arc<Self>, event: MouseEvent) {
         let (pen_on, pen_down, drawing) = {
             let i = self.inner.lock();
             (i.pen_on, i.pen_down, !i.drawing.is_empty())
@@ -280,8 +347,8 @@ impl Session {
                     }
                     return;
                 }
-                self.inner.lock().screen_changed = true;
-                if self.monitor.contains(x, y) {
+                self.changed();
+                if self.settings.capture != SketchCapture::Marks && self.monitor.contains(x, y) {
                     self.click(x, y);
                 }
             }
@@ -294,7 +361,7 @@ impl Session {
             }
             MouseEvent::Other => {
                 if !pen_on {
-                    self.inner.lock().screen_changed = true;
+                    self.changed();
                 }
             }
         }
@@ -303,6 +370,9 @@ impl Session {
     fn add(&self, x: i32, y: i32) {
         let raw = self.local(x, y);
         let mut inner = self.inner.lock();
+        if inner.limit().is_some() {
+            return;
+        }
         let point = match inner.drawing.last() {
             None => {
                 inner.drawing_start = (self.clock)();
@@ -317,25 +387,21 @@ impl Session {
         };
         inner.pointer = raw;
         inner.drawing.push(point);
-        inner.live_dirty = true;
     }
 
     fn flush_live(&self) {
-        let points = {
-            let mut inner = self.inner.lock();
-            if !inner.live_dirty {
-                return;
-            }
-            inner.live_dirty = false;
-            inner.drawing.clone()
-        };
-        self.shell.sketch_live(&self.css(&points));
+        let mut inner = self.inner.lock();
+        if inner.sent < inner.drawing.len() {
+            let points = self.css(&inner.drawing[inner.sent..]);
+            inner.sent = inner.drawing.len();
+            self.shell.sketch_live(&points);
+        }
     }
 
     fn end_drawing(&self) {
         let (points, start) = {
             let mut inner = self.inner.lock();
-            inner.live_dirty = false;
+            inner.sent = 0;
             // The stroke ends where the pointer is, not where the ink trailed to.
             let pointer = inner.pointer;
             if inner.drawing.last().is_some_and(|&last| last != pointer) {
@@ -348,19 +414,13 @@ impl Session {
             return;
         }
         let middle = points[points.len() / 2];
-        let (index, first, shots) = {
-            let mut inner = self.inner.lock();
-            if (inner.screen_changed || inner.frames.is_empty()) && inner.frames.len() < MAXIMUM_FRAMES {
-                inner.frames.push(Frame { image: None, strokes: Vec::new(), place: Place::default(), shots: 0 });
-                inner.screen_changed = false;
-            }
-            let index = inner.frames.len() - 1;
-            let frame = &mut inner.frames[index];
-            frame.strokes.push(Stroke { points: points.clone(), start_sample: start });
-            frame.shots += 1;
-            (index, frame.strokes.len() == 1, frame.shots)
+        let css = self.css(&points);
+        let result = self.inner.lock().mark(Stroke { points, start_sample: start });
+        let Some((index, first, shots)) = result else {
+            self.publish();
+            return;
         };
-        self.shell.sketch_commit(&self.css(&points), &clock(self.seconds(start)));
+        self.shell.sketch_commit(&css, &clock(self.seconds(start)));
         self.publish();
         // Each new mark retakes its group's screenshot, so the image is the
         // screen as it looked when the last of those marks was drawn.
@@ -368,51 +428,62 @@ impl Session {
         let (mx, my) = (monitor.left + middle.x as i32, monitor.top + middle.y as i32);
         let shot = std::thread::spawn({
             let inner = self.inner.clone();
+            let gate = self.capture_lock.clone();
             move || {
-                let place = first.then(|| {
-                    let mut p = screen::place_at(mx, my);
-                    p.element = None;
-                    p
-                });
+                let _guard = gate.lock();
+                if inner.lock().frames.get(index).is_none_or(|f| f.shots != shots) {
+                    return;
+                }
                 let image = screen::capture(&monitor).map(Arc::new);
+                let place = first.then(|| screen::window_at(mx, my));
                 let mut inner = inner.lock();
-                if let Some(frame) = inner.frames.get_mut(index) {
+                if let Some(frame) = inner.frames.get_mut(index).filter(|f| f.shots == shots) {
                     if let Some(place) = place {
                         frame.place = place;
                     }
-                    if frame.shots == shots && image.is_some() {
+                    if image.is_some() {
                         frame.image = image;
                     }
                 }
             }
         });
-        self.threads.lock().push(shot);
+        self.track(shot);
     }
 
     /// What was clicked, as it looked at the click.
-    fn click(&self, x: i32, y: i32) {
+    fn click(self: &Arc<Self>, x: i32, y: i32) {
         let sample = (self.clock)();
-        let point = self.local(x, y);
-        let index = {
-            let mut inner = self.inner.lock();
-            if inner.clicks.len() >= 40 {
-                return;
-            }
-            inner.clicks.push(Click { sample, point, place: Place::default(), image: None });
-            inner.clicks.len() - 1
+        let me = self.clone();
+        let shot = std::thread::spawn(move || me.capture_candidate(MomentKind::Click, sample, Some((x, y))));
+        self.track(shot);
+    }
+
+    fn capture_candidate(&self, kind: MomentKind, sample: usize, click: Option<(i32, i32)>) {
+        // Skip optional captures under load instead of queuing stale screens.
+        let Some(guard) = self.capture_lock.try_lock() else { return };
+        if self.stopped.load(SeqCst) {
+            return;
+        }
+        let Some(image) = screen::capture(&self.monitor) else { return };
+        let place = match click {
+            Some((x, y)) => screen::window_at(x, y),
+            None if kind == MomentKind::Start => self.inner.lock().start_place.clone(),
+            None => screen::front_place(),
         };
-        let monitor = self.monitor;
-        let inner = self.inner.clone();
-        let shot = std::thread::spawn(move || {
-            let image = screen::capture(&monitor).map(Arc::new);
-            let place = screen::place_at(x, y);
-            let mut inner = inner.lock();
-            if let Some(click) = inner.clicks.get_mut(index) {
-                click.image = image;
-                click.place = place;
-            }
+        let kept = self.inner.lock().retain(Moment {
+            kind, sample, image: Arc::new(image), place,
+            click: click.map(|(x, y)| self.local(x, y)), strokes: vec![],
         });
-        self.threads.lock().push(shot);
+        drop(guard);
+        // UI Automation can take 150 ms. Let the next capture proceed and
+        // only describe a click that survived preliminary filtering.
+        if let (true, Some((x, y))) = (kept, click) {
+            let element = screen::element_at(x, y);
+            let mut inner = self.inner.lock();
+            if let Some(m) = inner.candidates.iter_mut().find(|m| m.kind == kind && m.sample == sample && m.click == Some(self.local(x, y))) {
+                m.place.element = element;
+            }
+        }
     }
 
     /// Five times a second: has the screen changed and settled, or has
@@ -421,24 +492,24 @@ impl Session {
         let mut watcher = ChangeWatcher::new();
         let mut front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize;
         while !self.stopped.load(SeqCst) {
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::park_timeout(Duration::from_millis(200));
+            if self.stopped.load(SeqCst) {
+                break;
+            }
             let now = self.started.elapsed().as_secs_f64();
             let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize;
             if fg != front {
                 front = fg;
-                self.inner.lock().screen_changed = true;
+                self.changed();
             }
             if let Some(grid) = screen::grid(&self.monitor) {
                 watcher.feed(grid, now);
             }
             if let Some(start) = watcher.settled(now) {
-                if let Some(image) = screen::capture(&self.monitor) {
+                self.changed();
+                if self.settings.capture == SketchCapture::Automatic {
                     let sample = self.start_sample + (start * SAMPLE_RATE as f64) as usize;
-                    let mut inner = self.inner.lock();
-                    inner.screen_changed = true;
-                    if inner.changes.len() < 40 {
-                        inner.changes.push(Change { sample, image: Arc::new(image), place: screen::front_place() });
-                    }
+                    self.capture_candidate(MomentKind::Change, sample, None);
                 }
             }
         }
@@ -450,7 +521,16 @@ impl Session {
         }
         // Dropping the hook closes the input channel.
         self.hook.lock().take();
+        for thread in self.threads.lock().iter() {
+            thread.thread().unpark();
+        }
         self.shell.sketch_hide();
+    }
+
+    fn track(&self, shot: std::thread::JoinHandle<()>) {
+        let mut threads = self.threads.lock();
+        threads.retain(|t| !t.is_finished());
+        threads.push(shot);
     }
 
     fn join(&self) {
@@ -465,37 +545,46 @@ impl Session {
         }
     }
 
-    /// Ends the session and returns every screenshot worth considering.
-    pub fn finish(&self) -> Capture {
+    /// Predict the final cuts using the same selection rules. Only timestamps
+    /// are needed, so share the images and leave stroke coordinates behind.
+    pub fn provisional_marks(&self) -> Vec<(usize, usize)> {
+        let mut moments = {
+            let inner = self.inner.lock();
+            let mut moments = inner.candidates.clone();
+            for frame in &inner.frames {
+                let Some(image) = &frame.image else { continue };
+                let strokes = frame.strokes.iter().map(|s| Stroke {
+                    points: Vec::new(), start_sample: s.start_sample,
+                }).collect();
+                moments.push(Moment {
+                    kind: MomentKind::Marks, sample: frame.strokes[0].start_sample,
+                    image: image.clone(), strokes, click: None, place: Place::default(),
+                });
+            }
+            moments
+        };
+        moments = quill_core::sketch::pick(moments, self.started.elapsed().as_secs_f64());
+        quill_core::sketch::anchors(&moments).into_iter().enumerate().map(|(i, a)| (i, a.sample)).collect()
+    }
+
+    /// Stop input immediately, even if the speech worker is still busy.
+    pub fn freeze(&self) -> Option<Arc<Image>> {
         self.end_drawing();
-        // The screen now, for marks whose screenshot hasn't landed. Taken
-        // before the windows close, while the pill is still kept out of it.
-        let now = screen::capture(&self.monitor).map(Arc::new);
+        let fallback = {
+            let inner = self.inner.lock();
+            inner.frames.iter().any(|f| f.image.is_none())
+                || (self.settings.capture == SketchCapture::Automatic && inner.frames.is_empty() && inner.candidates.is_empty())
+        };
+        let now = fallback.then(|| screen::capture(&self.monitor)).flatten().map(Arc::new);
         self.stop();
+        now
+    }
+
+    pub fn finish(&self, now: Option<Arc<Image>>) -> Capture {
         self.join();
         let mut inner = self.inner.lock();
-        let mut moments = Vec::new();
-        if let Some(image) = inner.start_shot.clone() {
-            moments.push(Moment {
-                kind: MomentKind::Start,
-                sample: self.start_sample,
-                image,
-                strokes: vec![],
-                click: None,
-                place: inner.start_place.clone(),
-            });
-        }
-        for click in inner.clicks.drain(..) {
-            let Some(image) = click.image else { continue };
-            moments.push(Moment {
-                kind: MomentKind::Click,
-                sample: click.sample,
-                image,
-                strokes: vec![],
-                click: Some(click.point),
-                place: click.place,
-            });
-        }
+        let mut moments = std::mem::take(&mut inner.candidates);
+        let mut missing_marks = false;
         for frame in inner.frames.drain(..) {
             if frame.strokes.is_empty() {
                 continue;
@@ -504,21 +593,14 @@ impl Session {
                 Some(i) => Some(i),
                 None => now.clone(),
             };
-            let Some(image) = image else { continue };
+            let Some(image) = image else {
+                missing_marks = true;
+                continue;
+            };
             let sample = frame.strokes.iter().map(|s| s.start_sample).min().unwrap_or(0);
             moments.push(Moment { kind: MomentKind::Marks, sample, image, strokes: frame.strokes, click: None, place: frame.place });
         }
-        for change in inner.changes.drain(..) {
-            moments.push(Moment {
-                kind: MomentKind::Change,
-                sample: change.sample,
-                image: change.image,
-                strokes: vec![],
-                click: None,
-                place: change.place,
-            });
-        }
-        if moments.is_empty() {
+        if moments.is_empty() && self.settings.capture == SketchCapture::Automatic {
             if let Some(image) = now.clone() {
                 moments.push(Moment {
                     kind: MomentKind::Start,
@@ -530,20 +612,71 @@ impl Session {
                 });
             }
         }
-        Capture { moments, monitor: self.monitor }
+        Capture { moments, missing_marks, monitor: self.monitor }
     }
 
     pub fn cancel(&self) {
         self.stop();
         let mut inner = self.inner.lock();
         inner.frames.clear();
-        inner.clicks.clear();
-        inner.changes.clear();
+        inner.candidates.clear();
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(kind: MomentKind, sample: usize, shade: u8) -> Moment {
+        Moment {
+            kind, sample, strokes: vec![], place: Place::default(), click: None,
+            image: Arc::new(Image { width: 4, height: 4, rgba: vec![shade; 64] }),
+        }
+    }
+
+    fn stroke(start_sample: usize) -> Stroke {
+        Stroke { start_sample, points: vec![Point::default()] }
+    }
+
+    #[test]
+    fn sketch_budget_reserves_ink_and_drops_duplicate_clicks() {
+        assert_eq!(capacity(3840, 2160), 12);
+        let mut inner = Inner { slots: 2, ..Default::default() };
+        inner.retain(event(MomentKind::Start, 0, 10));
+        inner.retain(event(MomentKind::Click, 10, 60));
+        inner.retain(event(MomentKind::Click, 20, 60));
+        assert_eq!(inner.candidates[1].sample, 10);
+        inner.mark(stroke(30)).unwrap();
+        assert_eq!(inner.candidates.len(), 1);
+        assert_eq!(inner.candidates[0].kind, MomentKind::Click);
+        inner.retain(event(MomentKind::Change, 40, 90));
+        assert_eq!(inner.candidates[0].sample, 10);
+        inner.screen_changed = true;
+        inner.mark(stroke(50)).unwrap();
+        assert!(inner.candidates.is_empty());
+        assert_eq!(inner.frames.len(), 2);
+    }
+
+    #[test]
+    fn sketch_never_reuses_a_full_group_for_a_different_screen() {
+        let mut inner = Inner { slots: 12, ..Default::default() };
+        for i in 0..MAXIMUM_FRAMES {
+            inner.screen_changed = true;
+            assert_eq!(inner.mark(stroke(i)).unwrap().0, i);
+        }
+        let (_, _, last) = inner.mark(stroke(40)).unwrap();
+        inner.screen_changed = true;
+        assert_eq!(inner.limit(), Some(MAXIMUM_FRAMES));
+        assert!(inner.mark(stroke(50)).is_none());
+        assert_eq!(inner.frames.last().unwrap().shots, last);
+        inner.frames.pop();
+        let (_, _, next) = inner.mark(stroke(60)).unwrap();
+        assert!(next > last, "an undone shot cannot replace a new one");
     }
 }

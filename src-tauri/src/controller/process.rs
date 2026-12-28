@@ -30,6 +30,7 @@ impl Controller {
                 }
                 let mut heard: Vec<Transcript> = Vec::new();
                 let mut metrics = Metrics::default();
+                let mut early = std::collections::HashMap::new();
                 let mut failure: Option<DictationError> = None;
                 for job in rx {
                     if !me.is_current(cfg.generation) {
@@ -62,8 +63,17 @@ impl Controller {
                             me.deliver(&cfg, result, &samples, metrics, stopped, rms_dbfs);
                             return;
                         }
-                        Job::Sketch { samples, speech, session, stopped } => {
-                            me.deliver_sketch(&cfg, &samples, speech.as_ref(), &session, stopped);
+                        Job::SketchPiece(range, audio) => {
+                            // A late job can be skipped. Finish retries misses and changed cuts.
+                            if me.phase() == Phase::Recording {
+                                if let Ok(h) = me.recognize(&cfg, &audio, &mut metrics) {
+                                    early.insert(range, h);
+                                }
+                            }
+                        }
+                        Job::Sketch { samples, speech, session, fallback, stopped } => {
+                            let capture = session.finish(fallback);
+                            me.deliver_sketch(&cfg, &samples, speech.as_ref(), capture, &session.settings, stopped, early, metrics);
                             return;
                         }
                     }

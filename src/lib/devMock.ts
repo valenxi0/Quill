@@ -65,7 +65,7 @@ const settings: Settings = {
     // ?pill=dots previews another pill style.
     pillStyle: (params.get("pill") as PillStyle | null) ?? "bars",
   },
-  sketch: { enabled: true, hotkey: { vk: 0x53, modifiers: 3 }, drawKey: "shift" },
+  sketch: { enabled: true, hotkey: { vk: 0x53, modifiers: 3 }, drawKey: "shift", capture: "automatic", paste: "zooms", retention: "day" },
 };
 
 const asset = (id: string, title: string, size: number, state: unknown) => ({

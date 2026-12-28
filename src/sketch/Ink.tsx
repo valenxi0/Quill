@@ -6,7 +6,8 @@ import { api, on, type Point } from "../lib/api";
 
 interface Mark {
   id: number;
-  points: Point[];
+  path: string;
+  at: Point;
   label: string;
 }
 
@@ -33,35 +34,88 @@ function smoothPath(points: Point[]): string {
 export default function Ink() {
   const [active, setActive] = useState(false);
   const [pen, setPen] = useState(false);
-  const [live, setLive] = useState<Point[]>([]);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
   const nextId = useRef(1);
 
   useEffect(() => {
+    const surface = canvas.current!;
+    const ctx = surface.getContext("2d")!;
+    let frame = 0;
+    let tailX = 0, tailY = 0;
+    let last: Point | undefined;
+    const pending: Point[] = [];
+    function clear() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      pending.length = 0;
+      if (last) ctx.clearRect(0, 0, surface.width, surface.height);
+      last = undefined;
+    }
+    function paint() {
+      frame = 0;
+      const scale = window.devicePixelRatio;
+      const width = Math.round(window.innerWidth * scale);
+      const height = Math.round(window.innerHeight * scale);
+      if (surface.width !== width || surface.height !== height) {
+        surface.width = width;
+        surface.height = height;
+        last = undefined;
+      }
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.lineWidth = 4;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.strokeStyle = INK;
+      ctx.beginPath();
+      if (last) ctx.moveTo(tailX, tailY);
+      for (const [x, y] of pending) {
+        if (last) {
+          tailX = (last[0] + x) / 2;
+          tailY = (last[1] + y) / 2;
+          ctx.quadraticCurveTo(last[0], last[1], tailX, tailY);
+        } else {
+          tailX = x;
+          tailY = y;
+          ctx.moveTo(x, y);
+        }
+        last = [x, y];
+      }
+      ctx.stroke();
+      pending.length = 0;
+    }
     const subs = [
       on("sketch-start", () => {
         setMarks([]);
-        setLive([]);
+        clear();
         setPen(false);
         setActive(true);
       }),
       on("sketch-end", () => {
         setActive(false);
         setPen(false);
-        setLive([]);
+        clear();
+        // A hidden 4K canvas would otherwise retain its backing store.
+        surface.width = surface.height = 0;
       }),
-      on("sketch-live", setLive),
+      on("sketch-live", (points) => {
+        if (!points.length) return clear();
+        for (const point of points) pending.push(point);
+        if (!frame) frame = requestAnimationFrame(paint);
+      }),
       on("sketch-pen", setPen),
       on("sketch-commit", ({ points, label }) => {
         const id = nextId.current++;
-        setMarks((m) => [...m, { id, points, label }]);
+        setMarks((m) => [...m, { id, path: smoothPath(points), at: points[0] ?? [0, 0], label }]);
         setTimeout(() => setMarks((m) => m.filter((x) => x.id !== id)), HOLD_MS + FADE_MS);
       }),
       on("sketch-undo", () => setMarks((m) => m.slice(0, -1))),
     ];
     // Opened mid-Sketch (the first one): show at once.
     api.sketchState().then((v) => v && setActive(true));
-    return () => subs.forEach((p) => p.then((f) => f()));
+    return () => {
+      clear();
+      subs.forEach((p) => p.then((f) => f()));
+    };
   }, []);
 
   return (
@@ -77,13 +131,13 @@ export default function Ink() {
       <svg className="absolute inset-0 h-full w-full" fill="none" stroke={INK} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round">
         {marks.map((m) => (
           <g key={m.id} style={{ animation: `sketch-mark-fade ${FADE_MS}ms ease-in ${HOLD_MS}ms forwards` }}>
-            <path d={smoothPath(m.points)} />
+            <path d={m.path} />
           </g>
         ))}
-        {live.length > 1 && <path d={smoothPath(live)} />}
       </svg>
+      <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
       {marks.map((m) => (
-        <Tag key={m.id} at={m.points[0] ?? [0, 0]} text={m.label} />
+        <Tag key={m.id} at={m.at} text={m.label} />
       ))}
     </div>
   );
