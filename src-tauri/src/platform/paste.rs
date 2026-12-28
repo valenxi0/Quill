@@ -79,7 +79,7 @@ fn replace_clipboard(fill: impl FnOnce() -> bool) -> Result<u32, WriteFailed> {
 /// puts there stays out of Win+V history and cloud clipboard sync.
 unsafe fn refill(fill: impl FnOnce() -> bool) -> bool {
     unsafe {
-        let _ = EmptyClipboard();
+        if EmptyClipboard().is_err() { return false; }
         for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
             let format = RegisterClipboardFormatW(name);
             if format != 0 {
@@ -245,6 +245,14 @@ fn take_snapshot() -> Option<Snapshot> {
     snapshot
 }
 
+fn restore_formats(snapshot: &Snapshot, mut write: impl FnMut(u32, &[u8]) -> bool) -> bool {
+    let mut complete = true;
+    for (format, bytes) in &snapshot.formats {
+        complete &= write(*format, bytes);
+    }
+    complete
+}
+
 fn put_back(snapshot: &Snapshot, sequence: u32) -> bool {
     for _ in 0..10 {
         if unsafe { GetClipboardSequenceNumber() } != sequence {
@@ -255,22 +263,14 @@ fn put_back(snapshot: &Snapshot, sequence: u32) -> bool {
         }
         // Nothing else can change the clipboard while it's open.
         let unchanged = unsafe { GetClipboardSequenceNumber() } == sequence;
-        if unchanged {
-            unsafe {
-                // The original copy is already in Win+V history; don't add it twice.
-                // The snapshot's own markers, if any, replace the private ones.
-                refill(|| {
-                    for (format, bytes) in &snapshot.formats {
-                        put(*format, bytes);
-                    }
-                    true
-                });
-            }
+        let restored = unchanged && unsafe { refill(|| restore_formats(snapshot, |format, bytes| put(format, bytes))) };
+        if unchanged && !restored {
+            log::warn!("clipboard restoration was incomplete");
         }
         unsafe {
             let _ = CloseClipboard();
         }
-        return unchanged;
+        return restored;
     }
     false
 }
@@ -517,6 +517,17 @@ pub fn press_enter(front: Front, still_current: impl Fn() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_restore_tries_all_formats_and_reports_failure() {
+        let snapshot = Snapshot { formats: vec![(1, vec![1]), (2, vec![2]), (3, vec![3])] };
+        let mut tried = Vec::new();
+        assert!(!restore_formats(&snapshot, |id, _| {
+            tried.push(id);
+            id != 2
+        }));
+        assert_eq!(tried, [1, 2, 3]);
+    }
 
     #[test]
     fn file_paste_preserves_order_spaces_and_unicode() {

@@ -233,7 +233,9 @@ export function Vocabulary({ ctx }: { ctx: Ctx }) {
   const { vocabulary } = ctx.state.settings.voiceDictation;
   const apps = useKnownApps();
   const scopes = [...new Set(vocabulary.flatMap((e) => (e.appExe ? [e.appExe] : [])))];
-  const [filter, setFilter] = useState(EVERYTHING);
+  const [selected, setFilter] = useState(EVERYTHING);
+  const filter = scopes.length && (selected === ANYWHERE || scopes.includes(selected)) ? selected : EVERYTHING;
+  if (selected !== filter) setFilter(filter);
   const shown = vocabulary.filter((e) => filter === EVERYTHING || (e.appExe ?? ANYWHERE) === filter);
   return (
     <>

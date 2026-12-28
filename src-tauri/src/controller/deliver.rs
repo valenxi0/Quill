@@ -122,10 +122,16 @@ impl Controller {
             input_at_paste.set(input_activity::count());
             still_current()
         };
+        let mut copied = true;
         let front = if chunks.len() > 1 {
             let sent = paste_in_pieces(&cfg.target, &chunks, before_keys);
             // Leave the whole text on the clipboard, not the last piece.
-            clipboard.sequence = paste::write_clipboard_text(&delivery.text).unwrap_or(clipboard.sequence);
+            if still_current() {
+                match paste::write_clipboard_text(&delivery.text) {
+                    Some(sequence) => clipboard.sequence = sequence,
+                    None => copied = false,
+                }
+            }
             sent
         } else {
             paste::paste(&cfg.target, before_keys)
@@ -144,6 +150,8 @@ impl Controller {
         clipboard.finish(&cfg.target, pasted, !still_current());
 
         let outcome = match (pasted, entered) {
+            (false, _) if !copied => return self.fail_session(cfg.generation, DictationError::ClipboardFailed),
+            (true, _) if !copied => "Pasted, clipboard update failed",
             (true, true) => "Pasted and sent",
             (true, false) => "Paste sent",
             _ => "Copied only",

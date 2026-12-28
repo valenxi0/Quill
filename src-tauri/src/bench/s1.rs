@@ -42,8 +42,8 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
                     .collect::<Option<_>>()
                     .ok_or("--drafts needs match/draft/margin,…")?;
             }
-            "--passes" => passes = v.parse().map_err(|_| "--passes needs a number")?,
-            "--limit" => limit = v.parse().map_err(|_| "--limit needs a number")?,
+            "--passes" => passes = super::positive_count(a, v)?,
+            "--limit" => limit = super::positive_count(a, v)?,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -56,6 +56,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .flat_map(|t| chunk(t.trim().trim_start_matches('\u{feff}'), WORD_BUDGET))
         .collect();
+    if texts.is_empty() { return Err("no text chunks to benchmark".into()); }
     texts.sort_by_key(|t| t.split_whitespace().count());
     let step = texts.len().div_ceil(limit).max(1);
     let texts: Vec<String> = texts.into_iter().step_by(step).collect();

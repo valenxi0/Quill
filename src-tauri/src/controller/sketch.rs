@@ -207,6 +207,7 @@ impl Controller {
         let encoded = album.attachments(format);
         let failed = failed || (encoded.is_empty() && settings.capture == SketchCapture::Automatic);
         let saved = album.save();
+        let save_failed = !encoded.is_empty() && saved.is_none();
         let m = capture.monitor;
         let folder = saved.as_ref().map(|p| p.to_string_lossy());
         let header = qs::header(seconds, folder.as_deref(), Some((m.width as u32, m.height as u32, m.scale)));
@@ -302,13 +303,21 @@ impl Controller {
             return;
         }
         // Leave the whole text on the clipboard.
-        paste::set_clipboard_text(&text);
+        let copied = paste::set_clipboard_text(&text);
+        let outcome = match (pasted, copied, save_failed) {
+            (false, false, _) => return self.fail_session(cfg.generation, DictationError::ClipboardFailed),
+            (true, false, _) => "Pasted, clipboard update failed",
+            (true, true, true) => "Pasted, images not saved",
+            (false, true, true) => "Text copied, images not saved",
+            (true, true, false) => "Sketch pasted",
+            (false, true, false) => "Copied only",
+        };
         let release_to_paste = stopped.elapsed();
         let shown = self.outcome(
             Some(cfg.generation),
             DictationView {
                 phase: Phase::Completed,
-                outcome: Some(if pasted { "Sketch pasted" } else { "Copied only" }.into()),
+                outcome: Some(outcome.into()),
                 context: cfg.recipe.context,
                 ..Default::default()
             },
