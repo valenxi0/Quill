@@ -41,6 +41,8 @@ export default function Ink() {
   useEffect(() => {
     const surface = canvas.current!;
     const ctx = surface.getContext("2d")!;
+    // Undefined until the first state query or a newer lifecycle event wins.
+    let live: boolean | undefined;
     let frame = 0;
     let tailX = 0, tailY = 0;
     let last: Point | undefined;
@@ -85,12 +87,14 @@ export default function Ink() {
     }
     const subs = [
       on("sketch-start", () => {
+        live = true;
         setMarks([]);
         clear();
         setPen(false);
         setActive(true);
       }),
       on("sketch-end", () => {
+        live = false;
         setActive(false);
         setPen(false);
         clear();
@@ -98,12 +102,14 @@ export default function Ink() {
         surface.width = surface.height = 0;
       }),
       on("sketch-live", (points) => {
+        if (!live) return;
         if (!points.length) return clear();
         for (const point of points) pending.push(point);
         if (!frame) frame = requestAnimationFrame(paint);
       }),
       on("sketch-pen", setPen),
       on("sketch-commit", ({ points, label }) => {
+        if (!live) return;
         const id = nextId.current++;
         setMarks((m) => [...m, { id, path: smoothPath(points), at: points[0] ?? [0, 0], label }]);
         setTimeout(() => setMarks((m) => m.filter((x) => x.id !== id)), HOLD_MS + FADE_MS);
@@ -111,8 +117,14 @@ export default function Ink() {
       on("sketch-undo", () => setMarks((m) => m.slice(0, -1))),
     ];
     // Opened mid-Sketch (the first one): show at once.
-    api.sketchState().then((v) => v && setActive(true));
+    api.sketchState().then((v) => {
+      if (live !== undefined || !v) return;
+      live = true;
+      setPen(v.penOn);
+      setActive(true);
+    });
     return () => {
+      live = false;
       clear();
       subs.forEach((p) => p.then((f) => f()));
     };

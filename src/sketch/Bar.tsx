@@ -22,9 +22,19 @@ export default function Bar() {
 
   useEffect(() => {
     // The hidden window still counts as visible, so nothing may keep moving in it.
-    const subs = [on("sketch-view", setView), on("sketch-end", () => setView(null))];
-    api.sketchState().then((v) => v && setView(v));
-    return () => subs.forEach((p) => p.then((f) => f()));
+    let initial = true;
+    function update(next: SketchView | null) {
+      initial = false;
+      setView(next);
+    }
+    const subs = [on("sketch-view", update), on("sketch-end", () => update(null))];
+    api.sketchState().then((v) => {
+      if (initial && v) update(v);
+    });
+    return () => {
+      initial = false;
+      subs.forEach((p) => p.then((f) => f()));
+    };
   }, []);
 
   const running = view != null;
