@@ -303,43 +303,32 @@ impl Controller {
                 s.vad = vad;
             }
             let mut last_segment_check = Instant::now();
-            let mut scheduled = std::collections::HashSet::new();
+            let mut ahead = super::sketch::SketchAhead::default();
             loop {
                 std::thread::sleep(Duration::from_millis(83));
                 if !me.is_current(generation) || me.phase() != Phase::Recording {
                     return;
                 }
-                let mut full = false;
+                let full;
+                let mut pending = None;
                 {
                     let mut guard = me.session.lock();
                     let Some(s) = guard.as_mut().filter(|s| s.generation == generation) else { return };
                     let Some(rec) = s.recording.as_ref() else { return };
                     me.shell.level(rec.level());
-                    full = full || rec.is_full();
+                    full = rec.is_full();
                     if let Some(vad) = s.vad.as_mut() {
                         let fed = vad.fed();
                         let new = rec.with_samples(|samples| samples[fed.min(samples.len())..].to_vec());
                         vad.accept(&new);
                     }
-                    if s.sketch.is_some() && last_segment_check.elapsed() >= Duration::from_secs(1) {
-                        last_segment_check = Instant::now();
-                        if let Some(sketch) = &s.sketch {
-                            let marks = sketch.provisional_marks();
-                            let next = rec.with_samples(|samples| {
-                                super::sketch::completed_parts(samples, &marks).into_iter().find_map(|r| {
-                                    if !scheduled.insert(r.clone()) || !has_speech(&samples[r.clone()])
-                                        || s.vad.as_ref().is_some_and(|v| !v.map.has_speech(&r)) {
-                                        return None;
-                                    }
-                                    Some(Job::SketchPiece(r.clone(), samples[r].to_vec()))
-                                })
-                            });
-                            if let Some(job) = next {
-                                let _ = s.worker.send(job);
-                            }
+                    if let Some(sketch) = &s.sketch {
+                        if !full && last_segment_check.elapsed() >= Duration::from_secs(1) {
+                            last_segment_check = Instant::now();
+                            let tail = rec.with_samples(|samples| ahead.tail(samples));
+                            pending = Some((sketch.clone(), tail, s.vad.as_ref().map(|v| v.map.clone())));
                         }
-                    }
-                    if s.sketch.is_none() && last_segment_check.elapsed() >= Duration::from_secs(1) {
+                    } else if last_segment_check.elapsed() >= Duration::from_secs(1) {
                         last_segment_check = Instant::now();
                         let segmenter = &mut s.segmenter;
                         let vad = s.vad.as_ref();
@@ -355,6 +344,14 @@ impl Controller {
                         }
                     }
                     me.poll_preview(generation, s);
+                }
+                if let Some((sketch, tail, speech)) = pending {
+                    let marks = sketch.provisional_marks();
+                    if let Some(job) = ahead.next(&tail, &marks, speech.as_ref()) {
+                        let guard = me.session.lock();
+                        let Some(s) = guard.as_ref().filter(|s| s.generation == generation) else { return };
+                        let _ = s.worker.send(job);
+                    }
                 }
                 if full {
                     me.stop();

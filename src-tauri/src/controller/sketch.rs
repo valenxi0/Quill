@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use crate::engines::Transcript;
 use crate::platform::{paste, uia};
 
 use super::deliver::paste_in_pieces;
-use super::{Controller, DictationView, Metrics, SessionConfig};
+use super::{Controller, DictationView, Job, Metrics, SessionConfig};
 
 fn parts(samples: &[f32], range: Range<usize>) -> impl Iterator<Item = Range<usize>> {
     let start = range.start;
@@ -32,6 +32,37 @@ pub(super) fn completed_parts(samples: &[f32], marks: &[(usize, usize)]) -> Vec<
         .flat_map(|r| parts(samples, r))
         .filter(|r| r.end + SAMPLE_RATE <= samples.len())
         .collect()
+}
+
+#[derive(Default)]
+pub(super) struct SketchAhead {
+    audio: Vec<f32>,
+    scheduled: HashSet<Range<usize>>,
+}
+
+impl SketchAhead {
+    // Only the new tail is copied under the microphone lock. Reallocation,
+    // cut selection and speech checks happen after releasing both locks.
+    pub(super) fn tail(&self, samples: &[f32]) -> Vec<f32> {
+        samples[self.audio.len()..].to_vec()
+    }
+
+    pub(super) fn next(
+        &mut self,
+        tail: &[f32],
+        marks: &[(usize, usize)],
+        speech: Option<&SpeechMap>,
+    ) -> Option<Job> {
+        self.audio.extend_from_slice(tail);
+        completed_parts(&self.audio, marks).into_iter().find_map(|r| {
+            if self.scheduled.contains(&r) || !has_speech(&self.audio[r.clone()])
+                || speech.is_some_and(|map| !map.has_speech(&r)) {
+                return None;
+            }
+            self.scheduled.insert(r.clone());
+            Some(Job::SketchPiece(r.clone(), self.audio[r].to_vec()))
+        })
+    }
 }
 
 fn batch_target(exe: &str) -> bool {
@@ -304,6 +335,22 @@ mod tests {
         assert_eq!(batch_paste(|| None, |_| panic!("unexpected paste")), None);
         assert_eq!(batch_paste(|| Some(42), |_| false), Some((42, false)));
         assert_eq!(batch_paste(|| Some(42), |seq| seq == 42), Some((42, true)));
+    }
+
+    #[test]
+    fn early_audio_appends_only_new_samples_and_rechecks_vad() {
+        let mut ahead = SketchAhead::default();
+        let audio = vec![0.2; 12 * SAMPLE_RATE];
+        let marks = [(0, 4 * SAMPLE_RATE)];
+        let first = ahead.tail(&audio[..8 * SAMPLE_RATE]);
+        assert!(ahead.next(&first, &marks, Some(&SpeechMap::default())).is_none());
+        let tail = ahead.tail(&audio);
+        assert_eq!(tail.len(), 4 * SAMPLE_RATE);
+        let Some(Job::SketchPiece(range, piece)) = ahead.next(&tail, &marks, None) else { panic!() };
+        assert_eq!(range, 0..4 * SAMPLE_RATE);
+        assert_eq!(piece, audio[range]);
+        assert!(ahead.next(&[], &marks, None).is_none());
+        assert_eq!(ahead.audio, audio);
     }
 
     #[test]
