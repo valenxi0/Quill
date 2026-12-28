@@ -253,3 +253,34 @@ fn spawn_history_purge(quill: Arc<Quill>, app: tauri::AppHandle) {
         std::thread::sleep(wait);
     });
 }
+
+#[cfg(test)]
+mod preview_contract {
+    use std::collections::BTreeSet;
+
+    const PREVIEW: &str = include_str!("../../src/lib/devMock.ts");
+
+    #[test]
+    fn frontend_and_preview_cover_registered_commands() {
+        let registry = include_str!("lib.rs").split_once("tauri::generate_handler![").unwrap().1;
+        let registered: BTreeSet<_> = registry.split_once(']').unwrap().0.split(',')
+            .filter_map(|name| name.trim().strip_prefix("commands::")).collect();
+        let api = include_str!("../../src/lib/api.ts");
+        let calls: BTreeSet<_> = api.split("invoke<").skip(1)
+            .map(|call| call.split('"').nth(1).expect("expected a literal command")).collect();
+        let mocked: BTreeSet<_> = PREVIEW.split_once("switch (cmd)").unwrap().1.lines()
+            .filter_map(|line| line.trim().strip_prefix("case "))
+            .map(|case| case.split('"').nth(1).expect("expected a literal case")).collect();
+        assert!(!registered.is_empty());
+        assert_eq!(registered, calls);
+        assert_eq!(calls, mocked);
+    }
+
+    #[test]
+    fn preview_defaults_match_native_settings_before_demo_overrides() {
+        let literal = PREVIEW.split_once("const baseSettings: Settings = ").unwrap().1.split_once(';').unwrap().0;
+        let preview: serde_json::Value = serde_json::from_str(literal).unwrap();
+        let native = serde_json::to_value(quill_core::settings::Settings::default()).unwrap();
+        assert_eq!(preview, native);
+    }
+}
