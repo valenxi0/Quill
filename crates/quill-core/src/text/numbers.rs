@@ -533,6 +533,51 @@ fn split_hyphenated_tens(tokens: Vec<Token>) -> Vec<Token> {
 
 /// Convert number spans in English text to figures. In a terminal, every
 /// number becomes digits.
+/// Letters whose next word is seldom their number: "a two", "I two of".
+const NOT_MODELS: &[&str] = &["A", "I", "O"];
+/// "Option B two of us like" names the letter alone.
+const LETTERED: &[&str] = &["option", "plan", "letter", "grade", "team", "group", "type", "word"];
+
+/// "T three" as "T3" and "six point three" as "6.3". S1-mini writes the
+/// spoken forms as "T-Hrees" or "0.63" when they come in a longer text.
+pub fn write_figures(text: &str) -> String {
+    let small = |w: &str| digit(w).or_else(|| teen(w)).filter(|_| w.chars().all(char::is_lowercase));
+    let many = |w: &str| w.strip_suffix("es").filter(|w| *w == "six").or_else(|| w.strip_suffix('s')).and_then(small);
+    let tokens = tokenize(text);
+    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = &tokens[i];
+        let joined = |j: usize| tokens.get(j).filter(|n| n.lead.is_empty() && tokens[j - 1].trail.is_empty() && !n.sep.contains('\n'));
+        let before = i.checked_sub(1).map(|p| tokens[p].core.to_lowercase()).unwrap_or_default();
+        let goes_on = |j: usize| joined(j).is_some_and(|n| is_number_word(&n.core) || n.core == "point");
+        let letter = t.core.len() == 1 && t.core.starts_with(|c: char| c.is_ascii_uppercase()) && !NOT_MODELS.contains(&t.core.as_str());
+        let model = joined(i + 1).filter(|_| letter && !LETTERED.contains(&before.as_str()) && !goes_on(i + 2));
+        let model = model.and_then(|n| small(&n.core).map(|d| (d, "")).or_else(|| many(&n.core).map(|d| (d, "s"))));
+        if let Some((figure, plural)) = model {
+            out.push(Token { core: format!("{}{figure}{plural}", t.core), trail: tokens[i + 1].trail.clone(), ..t.clone() });
+            i += 2;
+            continue;
+        }
+        if let Some(whole) = small(&t.core).filter(|_| !is_number_word(&before) && joined(i + 1).is_some_and(|p| p.core == "point")) {
+            let mut end = i + 2;
+            let mut places = String::new();
+            while let Some(d) = joined(end).and_then(|n| digit(&n.core)) {
+                places.push_str(&d.to_string());
+                end += 1;
+            }
+            if !places.is_empty() {
+                out.push(Token { core: format!("{whole}.{places}"), trail: tokens[end - 1].trail.clone(), ..t.clone() });
+                i = end;
+                continue;
+            }
+        }
+        out.push(t.clone());
+        i += 1;
+    }
+    detokenize(&out)
+}
+
 pub fn format_numbers(text: &str, terminal: bool, itn: &dyn Itn) -> String {
     let toks = split_hyphenated_tens(tokenize(text));
     let words = toks.iter().map(|t| t.core.to_lowercase()).collect();
@@ -589,6 +634,25 @@ mod tests {
 
     fn fmt(s: &str) -> String {
         format_numbers(s, false, &NemoItn)
+    }
+
+    #[test]
+    fn figures_are_written_before_cleanup() {
+        for (said, written) in [
+            ("send it to all the T threes, please", "send it to all the T3s, please"),
+            ("the T three code app and an M four.", "the T3 code app and an M4."),
+            ("I said Astra six point three and it heard six point three.", "I said Astra 6.3 and it heard 6.3."),
+            ("about three point one four, or one point five million", "about 3.14, or 1.5 million"),
+        ] {
+            assert_eq!(write_figures(said), written);
+        }
+        for same in [
+            "A two hour call and I one day left", "Option B two of us like", "at this point three of them left", "Vitamin B twenty two",
+            "T, three of them", "twenty six point three", "two point guards", "The T Three. One.",
+        ] {
+            assert_eq!(write_figures(same), same);
+        }
+        assert_eq!(write_figures("a line\n\nT three"), "a line\n\nT3");
     }
 
     #[test]

@@ -299,7 +299,10 @@ impl Quill {
         if p.history_retention != n.history_retention {
             purge_history(self);
         }
-        if !next.enabled && self.controller.phase().is_busy() {
+        if p.keeps_recordings() && !n.keeps_recordings() {
+            crate::recordings::clear();
+        }
+        if !next.enabled {
             self.controller.cancel();
         }
         notify(app);
@@ -491,10 +494,15 @@ impl Shell for TauriShell {
     }
 }
 
-/// Drop expired history records; writes the file only when one expired.
+/// Drop expired history records and their recordings; writes the file only
+/// when one expired.
 pub fn purge_history(q: &Quill) -> bool {
     let now = chrono::Utc::now();
     let keep = q.stores.settings.read(|s| s.voice_dictation.history_retention);
     let due = q.stores.history.read(|h| h.next_expiry(keep).is_some_and(|t| t <= now));
-    due && q.stores.history.update(|h| h.purge(now, keep))
+    let purged = due && q.stores.history.update(|h| h.purge(now, keep));
+    if purged {
+        crate::recordings::sweep(&q.stores);
+    }
+    purged
 }

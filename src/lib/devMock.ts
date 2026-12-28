@@ -2,53 +2,78 @@
 // http://localhost:1420). Never loaded inside the Tauri app.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
-import type { InputDevice, Insights, KnownApp, Microphones, PillStyle, SavedDevice, Settings, UiState, VoiceDictation } from "./api";
+import type { InputDevice, Insights, KnownApp, Microphones, PillStyle, SavedDevice, Settings, UiState } from "./api";
 import pkg from "../../package.json";
 
 const params = new URLSearchParams(location.search);
 const shortcuts = params.has("shortcuts");
 
-const defaults: VoiceDictation = {
-  engine: "parakeetS1",
-  activationMode: "pushToTalk",
-  hotkey: { vk: 0x4d, modifiers: 3 },
-  rawHotkey: null,
-  cleanupLevel: "full",
-  formalRegister: false,
-  layoutCues: true,
-  language: "auto",
-  writesNumbers: true,
-  adaptsToApp: true,
-  learnsCorrections: true,
-  historyEnabled: false,
-  insightsEnabled: true,
-  vocabulary: [],
-  appStyles: [],
-  fitsToCursor: true,
-  spokenEnter: false,
-  splitsTerminalPastes: true,
-  livePreview: false,
-  inputDevice: null,
-  avoidBluetoothMic: true,
-  otherAudio: "nothing",
-  lowerToPercent: 20,
-  muteKey: false,
-  gpuFirst: false,
-  vocabularyBoost: false,
-  restoreClipboard: false,
-  historyRetention: "week",
-  pillStyle: "bars",
+// JSON literal checked against Settings::default() by the Rust contract test.
+const baseSettings: Settings = {
+  "enabled": true,
+  "launchAtLogin": true,
+  "onboarded": false,
+  "seenNews": "",
+  "voiceDictation": {
+    "engine": "parakeetS1",
+    "activationMode": "pushToTalk",
+    "hotkey": {
+      "vk": 77,
+      "modifiers": 3
+    },
+    "rawHotkey": null,
+    "cleanupLevel": "full",
+    "formalRegister": false,
+    "lowercaseCasual": false,
+    "layoutCues": true,
+    "language": "auto",
+    "writesNumbers": true,
+    "adaptsToApp": true,
+    "learnsCorrections": true,
+    "historyEnabled": false,
+    "insightsEnabled": true,
+    "vocabulary": [],
+    "appStyles": [],
+    "fitsToCursor": true,
+    "spokenEnter": false,
+    "splitsTerminalPastes": true,
+    "livePreview": false,
+    "inputDevice": null,
+    "avoidBluetoothMic": true,
+    "otherAudio": "nothing",
+    "lowerToPercent": 20,
+    "muteKey": false,
+    "gpuFirst": false,
+    "vocabularyBoost": false,
+    "restoreClipboard": false,
+    "historyRetention": "day",
+    "historyAudio": false,
+    "pillStyle": "bars"
+  },
+  "sketch": {
+    "enabled": true,
+    "hotkey": {
+      "vk": 83,
+      "modifiers": 3
+    },
+    "drawKey": "shift",
+    "capture": "automatic",
+    "paste": "zooms",
+    "retention": "day"
+  }
 };
+const defaults = baseSettings.voiceDictation;
 
 const settings: Settings = {
-  enabled: true,
-  launchAtLogin: true,
+  ...baseSettings,
   onboarded: params.has("onboarded"),
   seenNews: params.has("news") ? "" : "0.4",
   voiceDictation: {
     ...defaults,
     ...(shortcuts && { activationMode: "holdOrLock", hotkey: { vk: 0xa5, modifiers: 0 }, rawHotkey: { vk: 0x05, modifiers: 0 } }),
     historyEnabled: !params.has("off"),
+    // ?recordings previews entries with audio.
+    historyAudio: params.has("recordings"),
     insightsEnabled: !params.has("off"),
     vocabulary: [
       { id: "a", phrase: "mac island", replacement: "Nano", kind: "vocabulary", isEnabled: true },
@@ -61,7 +86,6 @@ const settings: Settings = {
     // ?pill=dots previews another pill style.
     pillStyle: (params.get("pill") as PillStyle | null) ?? "bars",
   },
-  sketch: { enabled: true, hotkey: { vk: 0x53, modifiers: 3 }, drawKey: "shift", capture: "automatic", paste: "zooms", retention: "day" },
 };
 
 const asset = (id: string, title: string, size: number, state: unknown) => ({
@@ -106,7 +130,7 @@ const state: UiState = {
   news: "0.4",
   // ?update previews the banner with notes as GitHub sends them.
   update: params.has("update")
-    ? { version: "0.4.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.4.0/Quill-Setup.exe)" }
+    ? { version: "0.5.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.5.0/Quill-Setup.exe)" }
     : null,
   updating: false,
   updateError: null,
@@ -172,6 +196,25 @@ const said: [exe: string, name: string, text: string][] = [
   ["slack.exe", "Slack", "The new build is up. Can you try it before lunch?"],
 ];
 
+function silence(seconds: number) {
+  const bytes = seconds * 32000;
+  const wav = new DataView(new ArrayBuffer(44 + bytes));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  wav.setUint32(4, 36 + bytes, true);
+  text(8, "WAVEfmt ");
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, 16000, true);
+  wav.setUint32(28, 32000, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  text(36, "data");
+  wav.setUint32(40, bytes, true);
+  return wav.buffer;
+}
+
 export async function installDevMock() {
   const wallpaper = params.get("wallpaper");
   if (wallpaper !== null) {
@@ -203,16 +246,19 @@ export async function installDevMock() {
         const a = args as { inputDevice: SavedDevice | null; avoidBluetooth: boolean };
         return microphones(a.inputDevice, a.avoidBluetooth);
       }
-      case "get_state": return state;
-      case "get_insights": return insights;
+      case "get_state": return { ...state };
+      case "get_insights": return { ...insights };
       case "get_known_apps": return insights.apps;
       case "get_history": {
         const { query = "", limit = 20 } = (args ?? {}) as { query?: string; limit?: number };
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         return history
           .filter((e) => words.every((w) => [e.text, e.raw, e.appName].join(" ").toLowerCase().includes(w)))
-          .slice(0, Math.min(limit, 200));
+          .slice(0, Math.min(limit, 200))
+          .map((e) => ({ ...e, hasRecording: state.settings.voiceDictation.historyAudio }));
       }
+      case "count_recordings": return state.settings.voiceDictation.historyAudio ? history.length : 0;
+      case "get_recording": return silence(3);
       case "count_expiring_history": {
         const days = { day: 1, week: 7, month: 30 }[(args as { keep: "day" | "week" | "month" }).keep];
         return history.filter((e) => Date.now() - Date.parse(e.createdAt) >= days * 86_400_000).length;
@@ -221,10 +267,53 @@ export async function installDevMock() {
       case "animations_enabled": return !params.has("reduced");
       case "pill_style": return state.settings.voiceDictation.pillStyle;
       case "gpu_fallback": return params.has("gpucrash");
-      case "parse_vocabulary_list": return [];
+      case "parse_vocabulary_list":
+        return (args as { text: string }).text.split(/[\n,]/).filter((l) => l.trim()).map((l) => {
+          const [phrase = "", written = phrase] = l.split(/→|->/).map((s) => s.trim());
+          return { id: crypto.randomUUID(), phrase, replacement: written, kind: "vocabulary", isEnabled: true, appExe: null };
+        });
       case "test_vocabulary_entry": return "";
       case "redo_history": return { text: "Could we move the meeting to Thursday afternoon?", cleanupNote: "Kept some of your words: cleanup dropped a \"not\"." };
-      default: return null;
+      case "clear_history":
+        history.length = 0;
+        state.historyCount = 0;
+        return emit("history-changed", null).then(() => emit("state-changed", null));
+      case "reset_insights":
+        state.hasDictated = false;
+        state.dictionaryHits = {};
+        Object.assign(insights, {
+          isEmpty: true, weekWords: 0, weekSavedSeconds: 0, wpm: 0, monthSavedSeconds: 0,
+          totalWords: 0, since: null, apps: [], currentStreak: 0, longestStreak: 0,
+          heatmap: insights.heatmap.map((day) => ({ ...day, words: 0 })),
+          fillersRemoved: 0, dictionaryExpansions: 0, medianLatency: null,
+        } satisfies Insights);
+        return emit("state-changed", null);
+      case "copy_text": return false; // Preview never changes the system clipboard.
+      case "sketch_state": return null;
+      case "check_for_updates": return state.update;
+      // Native side effects are intentionally unavailable in browser previews.
+      case "download_engine":
+      case "download_asset":
+      case "cancel_download":
+      case "remove_engine":
+      case "load_engine":
+      case "retry_gpu":
+      case "begin_hotkey_capture":
+      case "cancel_hotkey_capture":
+      case "reset_hotkey":
+      case "sketch_action":
+      case "open_microphone_settings":
+      case "accept_suggestion":
+      case "dismiss_suggestion":
+      case "forget_corrections":
+      case "hide_overlay":
+      case "install_update":
+      case "open_releases":
+        console.debug("Preview skipped native action", cmd);
+        return;
+      default:
+        if (cmd.startsWith("plugin:")) return;
+        throw new Error("Missing Quill preview handler for " + cmd);
     }
   }, { shouldMockEvents: true });
   // Drive the overlay from the console: __quillEmit("dictation", {...}).

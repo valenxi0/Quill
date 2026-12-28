@@ -20,5 +20,6 @@ pub mod sketch;
 pub mod speech;
 pub mod state;
 pub mod stats;
+pub mod stitch;
 pub mod store;
 pub mod text;

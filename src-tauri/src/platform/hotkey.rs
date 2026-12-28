@@ -61,6 +61,16 @@ impl Trigger {
         }
     }
 
+    fn suspend(&self) {
+        self.down.store(false, SeqCst);
+        // Disabling Quill uninstalls the mouse hook, so the release may
+        // never arrive. Unlike a held keyboard key a button cannot repeat.
+        if matches!(self.vk.load(SeqCst), quill_core::settings::VK_XBUTTON1 | quill_core::settings::VK_XBUTTON2) {
+            self.latched.store(false, SeqCst);
+            self.chorded.store(false, SeqCst);
+        }
+    }
+
     fn is_lone(&self) -> bool {
         Hotkey { vk: self.vk.load(SeqCst), modifiers: self.mods.load(SeqCst) }.is_lone_modifier()
     }
@@ -166,8 +176,8 @@ impl HotkeyHook {
         let s = Self::shared();
         s.suspended.store(suspended, SeqCst);
         if suspended {
-            s.dictate.down.store(false, SeqCst);
-            s.raw.down.store(false, SeqCst);
+            s.dictate.suspend();
+            s.raw.suspend();
         }
     }
 
@@ -298,6 +308,20 @@ fn handle(s: &Shared, vk: u32, msg: u32) -> bool {
     if let Some(i) = MODIFIER_KEYS.iter().position(|&key| key == vk) {
         if is_down { s.modifier_keys.fetch_or(1 << i, SeqCst); }
         if is_up { s.modifier_keys.fetch_and(!(1 << i), SeqCst); }
+    }
+    // A release during suspension still ends the latch. Keep a physically
+    // held key latched so its repeat cannot start a recording on resume.
+    if is_up && (s.suspended.load(SeqCst) || s.capturing.load(SeqCst)) {
+        for trigger in [&s.dictate, &s.raw] {
+            if trigger.vk.load(SeqCst) == vk {
+                trigger.down.store(false, SeqCst);
+                trigger.latched.store(false, SeqCst);
+                trigger.chorded.store(false, SeqCst);
+            }
+        }
+        if s.sketch_vk.load(SeqCst) == vk {
+            s.sketch_latched.store(false, SeqCst);
+        }
     }
     let mods = current_modifiers(s.modifier_keys.load(SeqCst));
     if s.capture_key.load(SeqCst) == vk && vk != 0 {
@@ -482,6 +506,36 @@ mod tests {
             sketching: AtomicBool::new(false),
             tx,
         }, rx)
+    }
+
+    #[test]
+    fn mouse_release_can_be_missed_while_the_hook_is_uninstalled() {
+        let (s, rx) = shared();
+        let vk = quill_core::settings::VK_XBUTTON1;
+        s.dictate.set(Some(Hotkey { vk, modifiers: 0 }));
+        assert!(handle(&s, vk, WM_KEYDOWN));
+        rx.try_recv().unwrap();
+        s.dictate.suspend();
+        assert!(handle(&s, vk, WM_KEYDOWN));
+        rx.try_recv().unwrap();
+    }
+
+    #[test]
+    fn releases_while_suspended_do_not_eat_the_next_shortcut() {
+        let (s, rx) = shared();
+        handle(&s, 0xA2, WM_KEYDOWN);
+        handle(&s, 0xA0, WM_KEYDOWN);
+        for vk in [0x4D, 0x53] {
+            assert!(handle(&s, vk, WM_KEYDOWN));
+            rx.try_recv().unwrap();
+            s.suspended.store(true, SeqCst);
+            handle(&s, vk, WM_KEYUP);
+            s.suspended.store(false, SeqCst);
+            assert!(handle(&s, vk, WM_KEYDOWN));
+            rx.try_recv().unwrap();
+            handle(&s, vk, WM_KEYUP);
+            rx.try_iter().for_each(drop);
+        }
     }
 
     #[test]

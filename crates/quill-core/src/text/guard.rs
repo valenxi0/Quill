@@ -5,6 +5,7 @@ use std::{collections::HashSet, sync::LazyLock};
 use regex::Regex;
 
 use super::fillers::is_hesitation;
+use super::repair::{cue, unjoined, JOINS};
 use super::numbers::{format_numbers, number_word, scale, Itn};
 
 static THOUSANDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9]),([0-9]{3})\b").unwrap());
@@ -55,7 +56,7 @@ const RETRACTIONS: &[&[&str]] = &[
 
 const SOFT_CORRECTIONS: &[&[&str]] = &[&["sorry"], &["no"], &["actually"], &["wait"], &["rather"], &["oops"]];
 
-fn correction(words: &[String]) -> (usize, bool) {
+pub(super) fn correction(words: &[String]) -> (usize, bool) {
     let (mut at, mut end, mut retracts) = (0, 0, false);
     loop {
         while words.get(at).is_some_and(|w| is_hesitation(w)) {
@@ -76,10 +77,10 @@ fn correction(words: &[String]) -> (usize, bool) {
     }
 }
 
-const DANGLING: &[&str] = &["a", "an", "the", "and", "or", "but", "because", "than", "if", "my", "your", "our", "their"];
+pub(super) const DANGLING: &[&str] = &["a", "an", "the", "and", "or", "but", "because", "than", "if", "my", "your", "our", "their"];
 
 /// The figure a number word is written with: "half" is the 5 of 2.5.
-fn figure(word: &str) -> Option<u64> {
+pub(super) fn figure(word: &str) -> Option<u64> {
     match word {
         "half" => Some(5),
         "quarter" => Some(25),
@@ -272,6 +273,11 @@ fn loss(said: &[String], kept: &Pool) -> (usize, usize) {
     (words.len(), words.iter().filter(|w| !kept.has(w)).count())
 }
 
+/// Every word of `part` that carries meaning is still in `result`.
+pub(super) fn keeps_meaning(part: &str, result: &str) -> bool {
+    loss(&tokens(part), &Pool::new(result)).1 == 0
+}
+
 /// The output says much more than was dictated: an answer, a poem, a reply.
 pub fn added_text(raw: &str, cleaned: &str) -> bool {
     let (input, _) = loss(&tokens(raw), &Pool::new(cleaned));
@@ -314,6 +320,127 @@ pub fn dropped_words(raw: &str, cleaned: &str) -> Option<String> {
     }
     let (_, added) = loss(&tokens(cleaned), &Pool::new(raw));
     ((said >= 3 && lost * 2 > said) || (said >= 1 && lost == said && added > 0)).then(|| raw.trim().to_string())
+}
+
+/// Openers that say nothing on their own: "Listen, I need that report."
+const OPENERS: &[&str] = &["listen", "now"];
+
+/// How many words back a restart may reach.
+const RESTART_WORDS: usize = 6;
+
+const LINKS: &[&str] = &["in", "on", "of", "at", "to", "for", "with", "from", "by", "into"];
+
+/// Word `k` is named, not used: "the letter A", "the word the".
+pub(super) fn literal(said: &[Word], k: usize) -> bool {
+    let text = said[k].text.trim_matches(|c: char| !c.is_alphanumeric());
+    let letter = text.len() == 1 && text != "I" && text.starts_with(|c: char| c.is_ascii_uppercase());
+    k > 0 && !said[k - 1].ends_sentence && (letter || named(said, k))
+}
+
+fn named(said: &[Word], k: usize) -> bool {
+    k > 0 && matches!(said[k - 1].plain.as_str(), "word" | "letter")
+}
+
+pub(super) struct Word<'a> {
+    pub text: &'a str,
+    /// Lowercase, without punctuation.
+    pub plain: String,
+    pub ends_sentence: bool,
+    /// The start of a word, given up with an "um": "vo um dictating".
+    broken_off: bool,
+}
+
+/// The words of `text` without the hesitations.
+pub(super) fn words(text: &str) -> Vec<Word<'_>> {
+    let mut out: Vec<Word> = Vec::new();
+    for w in text.split_whitespace() {
+        let plain = w.replace('\u{2019}', "'").chars().filter(|c| c.is_alphanumeric() || *c == '\'').collect::<String>().to_lowercase();
+        if is_hesitation(&plain) {
+            if let Some(last) = out.last_mut() {
+                last.broken_off = last.text.len() <= 3 && last.text.chars().all(char::is_lowercase);
+            }
+        } else if !plain.is_empty() {
+            out.push(Word { text: w, plain, ends_sentence: w.ends_with(['.', '!', '?']), broken_off: false });
+        }
+    }
+    out
+}
+
+/// The stretches of `said` that `cleaned` has nothing in place of.
+fn deleted(said: &[Word], cleaned: &[Word]) -> Vec<std::ops::Range<usize>> {
+    let (n, m) = (said.len(), cleaned.len());
+    let mut longest = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            longest[i][j] = if said[i].plain == cleaned[j].plain { longest[i + 1][j + 1] + 1 } else { longest[i + 1][j].max(longest[i][j + 1]) };
+        }
+    }
+    let (mut out, mut i, mut j) = (Vec::new(), 0, 0);
+    while i < n {
+        let (from, at) = (i, j);
+        while i < n && (j == m || said[i].plain != cleaned[j].plain) {
+            if j == m || longest[i + 1][j] >= longest[i][j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        if i > from && j == at && (i < n || j == m) {
+            out.push(from..i);
+        }
+        i += 1;
+        j += 1;
+    }
+    out
+}
+
+/// The speaker began again, and `run` is what they took back: a phrase of two
+/// words said twice ("I want to wake, I want to wait"), a word said twice with
+/// nothing joining the two ("on Tuesday on Wednesday"), or a short sentence
+/// begun anew ("I want. I need").
+fn restarted(said: &[Word], run: &std::ops::Range<usize>) -> bool {
+    if run.clone().any(|k| literal(said, k)) {
+        return false;
+    }
+    let same = |i: usize, j: usize| said.get(j).is_some_and(|w| w.plain == said[i].plain);
+    (run.start.saturating_sub(RESTART_WORDS)..=run.start).any(|i| {
+        (i + 1..=i + RESTART_WORDS).filter(|j| run.end <= j + 2 && same(i, *j)).any(|j| {
+            let first_end = (i..j).find(|&k| said[k].ends_sentence);
+            let begun_anew = first_end == Some(j - 1) && j - i <= 3 && (i == 0 || said[i - 1].ends_sentence);
+            // "The milk in the fridge" repeats "the" and replaces nothing.
+            // "The app and the site and the store" lists three things.
+            let replaced = unjoined(said, i, j) && !LINKS.contains(&said[j - 1].plain.as_str()) && !JOINS.contains(&said[i].plain.as_str());
+            begun_anew || (first_end.is_none() && (same(i + 1, j + 1) || replaced))
+        })
+    })
+}
+
+/// A few words that carry meaning were cut and nothing explains it: not a
+/// repeat, a false start, or a correction.
+pub fn dropped_phrase(raw: &str, cleaned: &str) -> Option<String> {
+    let (said, out) = (words(raw), words(cleaned));
+    let kept = Pool::new(cleaned);
+    // "Bring sunscreen and tents" may become a bare list.
+    let listed = LIST_MARKERS.is_match(cleaned);
+    deleted(&said, &out).into_iter().find_map(|run| {
+        let cut = &said[run.clone()];
+        let text = cut.iter().map(|w| w.text).collect::<Vec<_>>().join(" ");
+        let spoken = tokens(&text);
+        let named = run.clone().any(|k| named(&said, k));
+        if (cut.len() == 1 && (listed || cut[0].broken_off)) || (!named && meaning(&spoken).iter().all(|w| OPENERS.contains(w) || kept.has(w))) {
+            return None;
+        }
+        // In "EST. Or PST, sorry." the cue follows the correction, which must
+        // stay. Elsewhere ("the large one. Wait. The medium one") it goes first.
+        let trails = |k: usize, cue: usize| said[k + cue - 1].ends_sentence && k > 0 && !said[k - 1].ends_sentence;
+        let cues = |from: usize, to: usize| (from..to.min(said.len())).map(|k| (k, cue(&said, k))).filter(|(_, cue)| *cue > 0);
+        let corrected = cues(run.start, run.end + 1).any(|(k, cue)| !trails(k, cue));
+        let corrected_late = cues(run.end, run.end + 4).any(|(k, cue)| trails(k, cue));
+        let one_sentence = !cut[..cut.len() - 1].iter().any(|w| w.ends_sentence);
+        let hangs = |w: &Word| w.text.ends_with('.') && DANGLING.contains(&w.plain.as_str());
+        let gave_up = one_sentence && ((run.end < said.len() && hangs(&cut[cut.len() - 1])) || (run.start > 0 && hangs(&said[run.start - 1])));
+        (!corrected && !corrected_late && !gave_up && !restarted(&said, &run)).then_some(text)
+    })
 }
 
 const INSTRUCTIONS: &[&str] = &[
@@ -412,7 +539,10 @@ pub fn reason(raw: &str, cleaned: &str, itn: Option<&dyn Itn>) -> Option<GuardRe
     if let Some(words) = dropped_words(raw, cleaned) {
         return Some(GuardReason::DroppedWords(words));
     }
-    question_answered(raw, cleaned, itn).then_some(GuardReason::QuestionAnswered)
+    if question_answered(raw, cleaned, itn) {
+        return Some(GuardReason::QuestionAnswered);
+    }
+    dropped_phrase(raw, cleaned).map(GuardReason::DroppedWords)
 }
 
 #[cfg(test)]
@@ -424,6 +554,53 @@ mod tests {
         assert_eq!(reason("I'm not, I'm not going to approve it", "I'm not going to approve it.", None), None);
         assert_eq!(reason("no no I do not want it", "No, I want it.", None), Some(GuardReason::NegationDropped));
         assert_eq!(reason("it's not not bad", "It's not bad.", None), Some(GuardReason::NegationDropped));
+    }
+
+    #[test]
+    fn a_dropped_phrase_is_kept() {
+        for (raw, out) in [
+            ("Question, do you think we should paint the boat?", "Do you think we should paint the boat?"),
+            ("How what do you think about their boat? Um how much water it holds.", "How much water does it hold?"),
+            ("This one works. I just don't think Um see how y you rounded the corners there?", "This one works. I just don't think. You rounded the corners there?"),
+            ("Paint the small boat and the red one.", "Paint the red one."),
+            ("We meet around five EST. Or PST, sorry. So send a reminder to Sam.", "We meet around 5 EST. So send a reminder to Sam."),
+            (
+                "Then the the garden gate put that at the back where you have it and then the garden gate is red.",
+                "Then the garden gate is red.",
+            ),
+        ] {
+            assert!(matches!(reason(raw, out, None), Some(GuardReason::DroppedWords(_))), "{raw} -> {out}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_list_with_and_stays() {
+        let raw = "It opens a page and blue Lantern and then once it finds a new letter it goes to all readers.";
+        assert_eq!(dropped_phrase(raw, "It opens a page, and then once it finds a new letter, it goes to all readers."), Some("blue Lantern and".into()));
+    }
+
+    #[test]
+    fn repeats_and_false_starts_may_go() {
+        for (raw, out) in [
+            ("So I want to wake I want to wait for the new model.", "So I want to wait for the new model."),
+            ("Let's meet on Tuesday on Wednesday at the office.", "Let's meet on Wednesday at the office."),
+            ("Can you make the red the blue button bigger?", "Can you make the blue button bigger?"),
+            ("The health bar should be the mana bar should be under the map.", "The mana bar should be under the map."),
+            ("Sometimes when I'm vo um dictating I pause.", "Sometimes when I'm dictating, I pause."),
+            ("The meeting is at five EST. Or PST, sorry. So send a reminder.", "The meeting is at 5 PST. So send a reminder."),
+            ("I like the say the search one, but what is the other one for?", "I like the search one, but what is the other one for?"),
+            ("Look at other look at very popular boats.", "Look at very popular boats."),
+            ("I want you to get all the basically get the prompt ready.", "I want you to get the prompt ready."),
+            ("Tell her what to do or its opinion or its opinion or whatever.", "Tell her what to do or its opinion or whatever."),
+            ("Can you send me the. Um, I need the report by Friday.", "I need the report by Friday."),
+            ("Send it to Maria, no wait, to Sam.", "Send it to Sam."),
+            ("Order the large one. Wait. The medium one.", "Order the medium one."),
+            ("The boat leaves on Monday. No, wait. Tuesday.", "The boat leaves on Tuesday."),
+            ("Rename the folder to boats, hold on, to pictures.", "Rename the folder to pictures."),
+            ("Use the free one. Scratch that. Use the paid one.", "Use the paid one."),
+        ] {
+            assert_eq!(reason(raw, out, None), None, "{raw} -> {out}");
+        }
     }
 
     #[test]
@@ -699,6 +876,19 @@ mod tests {
             reason("The deadline is Friday. Sorry, I meant the due date is Monday.", "The deadline is Friday.", None),
             Some(GuardReason::DroppedWords(_))
         ));
+    }
+
+    #[test]
+    fn a_repeated_little_word_excuses_nothing() {
+        for (raw, out) in [
+            ("Put the milk in the fridge tonight.", "Put the fridge tonight."),
+            ("Type the letter A the letter B and the letter C.", "Type the letter B and the letter C."),
+            ("Write the word the the word an today.", "Write the word an today."),
+        ] {
+            assert!(matches!(dropped_phrase(raw, out), Some(_)), "{raw} -> {out}");
+        }
+        assert_eq!(dropped_phrase("Make the red the blue button bigger.", "Make the blue button bigger."), None);
+        assert_eq!(dropped_phrase("Put it on the left on the right side.", "Put it on the right side."), None);
     }
 
     #[test]

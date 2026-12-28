@@ -22,7 +22,13 @@ use crate::platform::system::{microphone_permission, MicPermission};
 use crate::platform::target;
 use crate::vad::Vad;
 
-use super::{Controller, DictationView, Job, NotReady, Preview, Session, SessionConfig};
+use super::{Controller, DictationView, Job, NotReady, Preview, Session, SessionConfig, Startup};
+
+impl Startup {
+    fn can_publish(&self, phase: Phase, current: bool) -> bool {
+        !self.cancelled && current && phase == Phase::Recording
+    }
+}
 
 impl Controller {
     pub fn on_hotkey(self: &Arc<Self>, input: Input, binding: Option<Binding>, at: u64) -> Option<u64> {
@@ -73,7 +79,7 @@ impl Controller {
                     self.start()
                 }
             }
-            "cancel" if phase.is_busy() => self.cancel(),
+            "cancel" => self.cancel(),
             "paste-last" if !phase.is_busy() => self.paste_last(),
             "sketch" => self.sketch(),
             _ => {}
@@ -121,11 +127,15 @@ impl Controller {
 
     /// One start at a time: the hotkey and a launcher may race.
     pub(super) fn start_session(self: &Arc<Self>, sketch: Option<crate::platform::screen::Monitor>, raw: bool) {
-        if self.starting.swap(true, SeqCst) {
-            return;
+        {
+            let mut startup = self.starting.lock();
+            if startup.is_some() {
+                return;
+            }
+            *startup = Some(Startup { sketch: sketch.is_some(), finish: false, cancelled: false });
         }
         self.start_inner(sketch, raw);
-        self.starting.store(false, SeqCst);
+        *self.starting.lock() = None;
     }
 
     fn start_inner(self: &Arc<Self>, sketch: Option<crate::platform::screen::Monitor>, raw: bool) {
@@ -177,13 +187,15 @@ impl Controller {
             layout_cues: vd.layout_cues,
             context,
             writes_numbers: vd.writes_numbers,
+            // A Sketch is cleaned mark by mark, often mid-sentence.
+            lowercase_casual: vd.lowercase_casual || sketch.is_some(),
             vocabulary,
             knows_word: Some(spelling::is_word),
         };
 
         let mut generation = 0;
         let started = self.transition(|v| {
-            if v.phase.is_busy() {
+            if v.phase.is_busy() || self.starting.lock().as_ref().is_none_or(|start| start.cancelled) {
                 return false;
             }
             generation = self.generation.fetch_add(1, SeqCst) + 1;
@@ -212,40 +224,73 @@ impl Controller {
             level: quill_core::context::effective_level(level, context),
             target,
             history_at_start: vd.history_enabled,
+            recordings_at_start: vd.keeps_recordings(),
             spoken_enter: vd.spoken_enter,
             splits_terminal_pastes: vd.splits_terminal_pastes,
             protected,
             preview_committed: preview.as_ref().map(|p| p.committed.clone()),
         };
+        let cancelled = || !self.is_current(generation) || self.starting.lock().as_ref().is_none_or(|s| s.cancelled);
+        if cancelled() {
+            return;
+        }
         let worker = self.spawn_worker(config);
         let clock = recording.sample_clock();
-        *self.session.lock() = Some(Session {
-            generation,
-            sketch: sketch.is_some(),
-            recording: Some(recording),
-            segmenter: EarlySegmenter::default(),
-            worker,
-            vad: None,
-            preview,
-            _other_audio: crate::platform::other_audio::hold(generation, vd.other_audio, vd.lower_to_percent),
-            _mute_key: vd.mute_key.then(crate::platform::mute_key::hold),
-        });
-
-        if let Some(monitor) = sketch {
-            let s = &settings.sketch;
-            match crate::sketch::Session::start(self.shell.clone(), monitor, s.clone(), clock) {
-                Ok(session) => {
-                    *self.sketch.lock() = Some(session);
-                    if let Some(h) = &self.hook {
-                        h.set_sketching(true);
-                    }
-                }
+        let sketch = if let Some(monitor) = sketch {
+            match crate::sketch::Session::start(self.shell.clone(), monitor, settings.sketch.clone(), clock) {
+                Ok(session) => Some(session),
                 Err(e) => {
                     log::warn!("sketch: {e}");
                     self.cancel();
                     return;
                 }
             }
+        } else {
+            None
+        };
+        if cancelled() {
+            if let Some(sketch) = sketch {
+                sketch.cancel();
+            }
+            return;
+        }
+        let session = Session {
+            generation,
+            sketch: sketch.clone(),
+            recording: Some(recording),
+            segmenter: EarlySegmenter::default(),
+            worker,
+            vad: None,
+            preview,
+            _other_audio: crate::platform::other_audio::hold(generation, vd.other_audio, vd.lower_to_percent),
+            _mute_key: (vd.mute_key && !cancelled()).then(crate::platform::mute_key::hold),
+        };
+
+        // Publish both handles together. Cancel can run while hooks are being installed.
+        {
+            let phase = self.phase.lock();
+            let publish = self.starting.lock().as_ref()
+                .is_some_and(|start| start.can_publish(phase.phase, self.is_current(generation)));
+            if !publish {
+                drop(phase);
+                if let Some(sketch) = &session.sketch {
+                    sketch.cancel();
+                }
+                return;
+            }
+            if let Some(h) = &self.hook {
+                h.set_sketching(session.sketch.is_some());
+            }
+            *self.session.lock() = Some(session);
+        }
+        if self.starting.lock().as_ref().is_some_and(|start| start.finish) {
+            self.stop();
+            return;
+        }
+
+        // Newly created windows immediately request sketch_state.
+        if let Some(sketch) = sketch {
+            sketch.show();
         }
 
         // Warm the engine so the load overlaps the speech. A failure is kept
@@ -273,55 +318,55 @@ impl Controller {
                 s.vad = vad;
             }
             let mut last_segment_check = Instant::now();
-            let mut scheduled = std::collections::HashSet::new();
+            let mut ahead = super::sketch::SketchAhead::default();
             loop {
                 std::thread::sleep(Duration::from_millis(83));
                 if !me.is_current(generation) || me.phase() != Phase::Recording {
                     return;
                 }
-                let mut full = false;
+                let full;
+                let mut pending = None;
                 {
                     let mut guard = me.session.lock();
                     let Some(s) = guard.as_mut().filter(|s| s.generation == generation) else { return };
                     let Some(rec) = s.recording.as_ref() else { return };
                     me.shell.level(rec.level());
-                    full = full || rec.is_full();
+                    full = rec.is_full();
                     if let Some(vad) = s.vad.as_mut() {
                         let fed = vad.fed();
                         let new = rec.with_samples(|samples| samples[fed.min(samples.len())..].to_vec());
                         vad.accept(&new);
                     }
-                    if s.sketch && last_segment_check.elapsed() >= Duration::from_secs(1) {
-                        last_segment_check = Instant::now();
-                        let current = me.sketch.lock().clone();
-                        if let Some(sketch) = current {
-                            let marks = sketch.provisional_marks();
-                            let next = rec.with_samples(|samples| {
-                                super::sketch::completed_parts(samples, &marks).into_iter().find_map(|r| {
-                                    if !scheduled.insert(r.clone()) || !has_speech(&samples[r.clone()])
-                                        || s.vad.as_ref().is_some_and(|v| !v.map.has_speech(&r)) {
-                                        return None;
-                                    }
-                                    Some(Job::SketchPiece(r.clone(), samples[r].to_vec()))
-                                })
-                            });
-                            if let Some(job) = next {
-                                let _ = s.worker.send(job);
-                            }
+                    if let Some(sketch) = &s.sketch {
+                        if !full && last_segment_check.elapsed() >= Duration::from_secs(1) {
+                            last_segment_check = Instant::now();
+                            let tail = rec.with_samples(|samples| ahead.tail(samples));
+                            pending = Some((sketch.clone(), tail, s.vad.as_ref().map(|v| v.map.clone())));
                         }
-                    }
-                    if !s.sketch && last_segment_check.elapsed() >= Duration::from_secs(1) {
+                    } else if last_segment_check.elapsed() >= Duration::from_secs(1) {
                         last_segment_check = Instant::now();
                         let segmenter = &mut s.segmenter;
-                        let piece = rec.with_samples(|samples| segmenter.poll(samples).map(|r| (samples[r.clone()].to_vec(), r)));
-                        if let Some((piece, range)) = piece {
+                        let vad = s.vad.as_ref();
+                        let job = rec.with_samples(|samples| {
+                            let range = segmenter.poll(samples)?;
                             // A stretch with no speech is never recognized.
-                            if s.vad.as_ref().is_none_or(|v| v.map.has_speech(&range)) {
-                                let _ = s.worker.send(Job::Segment(piece));
-                            }
+                            let has_speech = vad.is_none_or(|v| v.map.has_speech(&range));
+                            let piece = segmenter.with_context(range, has_speech)?;
+                            Some(Job::Segment { samples: samples[piece.from..piece.end].to_vec(), piece })
+                        });
+                        if let Some(job) = job {
+                            let _ = s.worker.send(job);
                         }
                     }
                     me.poll_preview(generation, s);
+                }
+                if let Some((sketch, tail, speech)) = pending {
+                    let marks = sketch.provisional_marks();
+                    if let Some(job) = ahead.next(&tail, &marks, speech.as_ref()) {
+                        let guard = me.session.lock();
+                        let Some(s) = guard.as_ref().filter(|s| s.generation == generation) else { return };
+                        let _ = s.worker.send(job);
+                    }
                 }
                 if full {
                     me.stop();
@@ -333,17 +378,29 @@ impl Controller {
 
     pub fn stop(self: &Arc<Self>) {
         let stopped = Instant::now();
-        let Some(mut s) = self.session.lock().take() else { return };
-        if s.generation != self.generation.load(SeqCst) {
+        let mut s = {
+            let mut slot = self.session.lock();
+            let Some(s) = slot.take() else {
+                if let Some(start) = self.starting.lock().as_mut() {
+                    start.finish = true;
+                }
+                return;
+            };
+            if let Some(h) = &self.hook {
+                h.set_sketching(false);
+            }
+            s
+        };
+        if !self.is_current(s.generation) {
+            if let Some(sketch) = s.sketch {
+                sketch.cancel();
+            }
             return;
         }
         let Some(rec) = s.recording.take() else { return };
         let samples = rec.stop();
         let audio_seconds = samples.len() as f64 / SAMPLE_RATE as f64;
-        if s.sketch {
-            let Some(session) = self.end_sketch() else {
-                return self.fail_session(s.generation, DictationError::Cancelled);
-            };
+        if let Some(session) = s.sketch {
             let fallback = session.freeze();
             let speech = s.vad.as_mut().map(|v| v.finish(&samples).clone());
             self.advance(s.generation, Phase::Recording, Phase::Transcribing);
@@ -360,30 +417,28 @@ impl Controller {
             return;
         }
         self.advance(s.generation, Phase::Recording, Phase::Transcribing);
-        if let Some(range) = s.segmenter.last_piece(&samples, speech.as_ref()) {
-            let _ = s.worker.send(Job::Segment(samples[range].to_vec()));
+        let last = s.segmenter.last_piece(&samples, speech.as_ref());
+        if let Some(piece) = last.and_then(|range| s.segmenter.last_with_context(range)) {
+            let _ = s.worker.send(Job::Segment { samples: samples[piece.from..piece.end].to_vec(), piece });
         }
-        let _ = s.worker.send(Job::Finish { stopped, stop: stopped.elapsed(), audio_seconds, rms_dbfs: rms_dbfs(&samples) });
+        let rms_dbfs = rms_dbfs(&samples);
+        let _ = s.worker.send(Job::Finish { samples, stopped, stop: stopped.elapsed(), audio_seconds, rms_dbfs });
     }
 
     pub fn discard(self: &Arc<Self>) {
-        if self.session.lock().as_ref().is_none_or(|s| s.sketch) {
-            return;
-        }
-        let discarded = self.transition(|v| {
-            if v.phase != Phase::Recording {
+        let mut detached = None;
+        self.transition(|v| {
+            let mut slot = self.session.lock();
+            if v.phase != Phase::Recording || slot.as_ref().is_none_or(|s| s.sketch.is_some()) {
                 return false;
             }
+            detached = slot.take();
             self.generation.fetch_add(1, SeqCst);
             self.outcome_seq.fetch_add(1, SeqCst);
             *v = DictationView::default();
             true
         });
-        if discarded {
-            if let Some(s) = self.session.lock().take() {
-                drop(s.recording);
-            }
-        }
+        drop(detached);
     }
 
     pub fn cancel(self: &Arc<Self>) {
@@ -391,25 +446,47 @@ impl Controller {
         // step can move the phase afterwards.
         let view = self.error_view(&DictationError::Cancelled);
         let mut seq = 0;
+        let mut detached = None;
         let cancelled = self.transition(|v| {
+            if let Some(start) = self.starting.lock().as_mut() {
+                start.cancelled = true;
+            }
             if !v.phase.is_busy() {
                 return false;
             }
             self.generation.fetch_add(1, SeqCst);
             seq = self.outcome_seq.fetch_add(1, SeqCst) + 1;
+            detached = self.session.lock().take();
+            if let Some(h) = &self.hook {
+                h.set_sketching(false);
+            }
             *v = view;
             true
         });
         if !cancelled {
             return;
         }
-        if let Some(sketch) = self.end_sketch() {
-            sketch.cancel();
-        }
-        // Drop the audio.
-        if let Some(s) = self.session.lock().take() {
+        if let Some(s) = detached {
+            if let Some(sketch) = s.sketch {
+                sketch.cancel();
+            }
             drop(s.recording);
         }
         self.idle_after(Phase::Cancelled.hold().unwrap_or_default(), seq);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_wins_over_finish_during_setup() {
+        let mut start = Startup { sketch: true, finish: true, cancelled: false };
+        assert!(start.can_publish(Phase::Recording, true));
+        assert!(!start.can_publish(Phase::Cancelled, true));
+        assert!(!start.can_publish(Phase::Recording, false));
+        start.cancelled = true;
+        assert!(!start.can_publish(Phase::Recording, true));
     }
 }

@@ -1,6 +1,8 @@
 //! Delivery: the clipboard is authoritative, the paste is best effort
 //! (section 4.2, step 6).
 
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +16,7 @@ use windows::Win32::System::DataExchange::{
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
+use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
@@ -77,7 +79,7 @@ fn replace_clipboard(fill: impl FnOnce() -> bool) -> Result<u32, WriteFailed> {
 /// puts there stays out of Win+V history and cloud clipboard sync.
 unsafe fn refill(fill: impl FnOnce() -> bool) -> bool {
     unsafe {
-        let _ = EmptyClipboard();
+        if EmptyClipboard().is_err() { return false; }
         for name in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
             let format = RegisterClipboardFormatW(name);
             if format != 0 {
@@ -243,6 +245,14 @@ fn take_snapshot() -> Option<Snapshot> {
     snapshot
 }
 
+fn restore_formats(snapshot: &Snapshot, mut write: impl FnMut(u32, &[u8]) -> bool) -> bool {
+    let mut complete = true;
+    for (format, bytes) in &snapshot.formats {
+        complete &= write(*format, bytes);
+    }
+    complete
+}
+
 fn put_back(snapshot: &Snapshot, sequence: u32) -> bool {
     for _ in 0..10 {
         if unsafe { GetClipboardSequenceNumber() } != sequence {
@@ -253,22 +263,14 @@ fn put_back(snapshot: &Snapshot, sequence: u32) -> bool {
         }
         // Nothing else can change the clipboard while it's open.
         let unchanged = unsafe { GetClipboardSequenceNumber() } == sequence;
-        if unchanged {
-            unsafe {
-                // The original copy is already in Win+V history; don't add it twice.
-                // The snapshot's own markers, if any, replace the private ones.
-                refill(|| {
-                    for (format, bytes) in &snapshot.formats {
-                        put(*format, bytes);
-                    }
-                    true
-                });
-            }
+        let restored = unchanged && unsafe { refill(|| restore_formats(snapshot, |format, bytes| put(format, bytes))) };
+        if unchanged && !restored {
+            log::warn!("clipboard restoration was incomplete");
         }
         unsafe {
             let _ = CloseClipboard();
         }
-        return unchanged;
+        return restored;
     }
     false
 }
@@ -366,6 +368,26 @@ pub fn set_clipboard_image(png: &[u8], width: u32, height: u32, rgba: &[u8]) -> 
         a || b
     })
     .is_ok()
+}
+
+// DROPFILES has a 20-byte header followed by a double-NUL terminated path list.
+fn file_list(paths: &[PathBuf]) -> Vec<u8> {
+    let header = [20u32, 0, 0, 0, 1];
+    let names = paths.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).chain([0]);
+    header.into_iter().flat_map(u32::to_le_bytes).chain(names.flat_map(u16::to_le_bytes)).collect()
+}
+
+pub fn set_clipboard_files(paths: &[PathBuf]) -> Option<u32> {
+    let bytes = file_list(paths);
+    replace_clipboard(|| unsafe { put(CF_HDROP.0 as u32, &bytes) }).ok()
+}
+
+pub fn original_window_active(target: &Target) -> bool {
+    target.is_alive() && unsafe { GetForegroundWindow() == target.hwnd() }
+}
+
+pub fn clipboard_unchanged(sequence: u32) -> bool {
+    unsafe { GetClipboardSequenceNumber() == sequence }
 }
 
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
@@ -495,6 +517,26 @@ pub fn press_enter(front: Front, still_current: impl Fn() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_restore_tries_all_formats_and_reports_failure() {
+        let snapshot = Snapshot { formats: vec![(1, vec![1]), (2, vec![2]), (3, vec![3])] };
+        let mut tried = Vec::new();
+        assert!(!restore_formats(&snapshot, |id, _| {
+            tried.push(id);
+            id != 2
+        }));
+        assert_eq!(tried, [1, 2, 3]);
+    }
+
+    #[test]
+    fn file_paste_preserves_order_spaces_and_unicode() {
+        let paths = [PathBuf::from("C:\\one two.png"), PathBuf::from("D:\\\u{3bb}.png")];
+        let bytes = file_list(&paths);
+        assert_eq!(&bytes[..20], &[20,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0]);
+        let names: Vec<_> = bytes[20..].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        assert_eq!(String::from_utf16(&names).unwrap(), "C:\\one two.png\0D:\\\u{3bb}.png\0\0");
+    }
 
     #[test]
     fn enter_never_goes_to_another_window() {

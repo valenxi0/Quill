@@ -10,6 +10,7 @@ use quill_core::context::AppContext;
 use quill_core::engines::{EngineId, ENGINES};
 use quill_core::pipeline::{cleanup_budget, finish, process_segment, Cleaner, Recipe};
 use quill_core::resample::{downmix, Resampler};
+#[cfg(feature = "sherpa")]
 use quill_core::segments::pad;
 use quill_core::text::directive::Directive;
 use quill_core::speech::rms_dbfs;
@@ -28,6 +29,10 @@ pub mod vocabulary;
 /// Read a PCM16 or float32 WAV as 16 kHz mono.
 pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    decode_wav(&bytes)
+}
+
+fn decode_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("not a WAV file".into());
     }
@@ -36,12 +41,18 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
     while i + 8 <= bytes.len() {
         let id = &bytes[i..i + 4];
         let size = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().unwrap()) as usize;
-        let body = &bytes[i + 8..(i + 8 + size).min(bytes.len())];
+        let body = bytes.get(i + 8..i + 8 + size).ok_or("truncated WAV chunk")?;
         if id == b"fmt " {
+            if body.len() < 16 {
+                return Err("short WAV format chunk".into());
+            }
             fmt = u16::from_le_bytes([body[0], body[1]]);
             channels = u16::from_le_bytes([body[2], body[3]]);
             rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
             bits = u16::from_le_bytes([body[14], body[15]]);
+            if channels == 0 || rate == 0 {
+                return Err("invalid WAV channel count or sample rate".into());
+            }
             if fmt == 0xFFFE && body.len() >= 26 {
                 fmt = u16::from_le_bytes([body[24], body[25]]);
             }
@@ -51,6 +62,9 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>, String> {
                 (3, 32) => body.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect(),
                 _ => return Err(format!("unsupported WAV format {fmt}/{bits}-bit")),
             };
+            if samples.is_empty() || samples.len() % channels as usize != 0 || body.len() % (bits as usize / 8) != 0 {
+                return Err("empty or incomplete WAV frames".into());
+            }
             let mono = downmix(&samples, channels as usize);
             let mut r = Resampler::new(rate);
             let mut out = r.process(&mono);
@@ -240,6 +254,7 @@ pub fn run(only: Option<Vec<String>>) -> Result<(), String> {
             context: AppContext::General,
             writes_numbers: true,
             vocabulary: vec![],
+            lowercase_casual: false,
             knows_word: None,
         };
         let mut clip_results = Vec::new();
@@ -316,9 +331,25 @@ pub fn run(only: Option<Vec<String>>) -> Result<(), String> {
     write_report("bench.json", &report)
 }
 
+#[cfg(any(feature = "sherpa", feature = "llama", test))]
+fn positive_count(flag: &str, value: &str) -> Result<usize, String> {
+    value.parse::<std::num::NonZeroUsize>().map(|n| n.get())
+        .map_err(|_| format!("{flag} needs a positive integer"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_benchmark_inputs_return_errors() {
+        for flag in ["--runs", "--passes", "--limit"] {
+            assert!(positive_count(flag, "0").is_err());
+            assert_eq!(positive_count(flag, "1"), Ok(1));
+        }
+        assert!(decode_wav(b"RIFF\0\0\0\0WAVEfmt \x01\0\0\0x").is_err());
+        assert!(decode_wav(b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0x").is_err());
+    }
 
     #[test]
     fn word_error_rate() {
@@ -379,7 +410,7 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
     let mut extra_vocabs: Vec<(String, PathBuf)> = Vec::new();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--runs" => runs = it.next().and_then(|n| n.parse().ok()).ok_or("--runs needs a number")?,
+            "--runs" => runs = positive_count(a, it.next().ok_or("--runs needs a number")?)?,
             "--paired" => paired = true,
             "--vocab" => {
                 let v = it.next().ok_or("--vocab needs label=path")?;
@@ -392,6 +423,9 @@ pub fn hotwords(args: &[String]) -> Result<(), String> {
 
     let standard = load_pairs(&crate::paths::eval_dir())?;
     let term_clips = load_pairs(&terms_dir)?;
+    if standard.is_empty() || term_clips.is_empty() {
+        return Err("need at least one WAV and transcript pair in each evaluation directory".into());
+    }
     let terms: Vec<String> = std::fs::read_to_string(terms_dir.join("terms.txt"))
         .map_err(|e| format!("terms.txt: {e}"))?
         .lines()

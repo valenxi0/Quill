@@ -28,7 +28,7 @@ const N_CTX: u32 = 4096;
 const N_BATCH: u32 = 2048;
 const MAX_OUTPUT: usize = 1024;
 /// One token and its draft, with room for longer drafts in the benchmark.
-const LOGITS: u32 = 64;
+pub(crate) const LOGITS: u32 = 64;
 const _: () = assert!(LOGITS as usize > MAX_DRAFT_TOKENS);
 
 fn time_limit(prompt: usize, budget: usize) -> Duration {

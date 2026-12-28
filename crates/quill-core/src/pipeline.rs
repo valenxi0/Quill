@@ -7,13 +7,15 @@ use uuid::Uuid;
 use crate::context::AppContext;
 use crate::errors::DictationError;
 use crate::langid::is_english;
-use crate::text::directive::Directive;
+use crate::text::directive::{Directive, Styling};
 use crate::text::chunker::{chunk, halve, WORD_BUDGET};
 use crate::text::command::format_command;
-use crate::text::finish::{chat_style, is_hallucination, join, join_segment, strip_hesitations};
+use crate::text::finish::{capitalize_sentences, chat_style, is_hallucination, join, join_segment, join_spelled_letters, strip_hesitations};
 use crate::text::guard::{reason, GuardReason};
 use crate::text::insertion::{fit, Surroundings};
-use crate::text::numbers::{format_numbers, only_figures, Itn};
+use crate::text::numbers::{format_numbers, only_figures, write_figures, Itn};
+use crate::text::repair::{drop_broken_starts, only_takes_back, suspects, undo_title_case};
+use crate::text::salvage::salvage;
 use crate::text::spoken::{emoji_names, strip_press_enter};
 use crate::text::vocabulary::{apply, apply_by_sound, plain_terms, protect_layout, EntryKind, Piece, VocabEntry};
 
@@ -60,6 +62,8 @@ pub struct Recipe {
     pub layout_cues: bool,
     pub context: AppContext,
     pub writes_numbers: bool,
+    /// Leave Casual's sentence starts in lowercase, as S1-mini writes them.
+    pub lowercase_casual: bool,
     pub vocabulary: Vec<VocabEntry>,
     /// Whether the dictionary knows an English word. With it, vocabulary
     /// also matches by sound; without it, only as written.
@@ -127,8 +131,9 @@ pub fn process_segment_until(
     let english = is_english(raw, reported_language);
     let terminal = recipe.context == AppContext::Terminal;
     let cleaner_applies = cleaner.is_some() && recipe.cleans(raw, reported_language);
+    let capitalizes = cleaner_applies && !recipe.lowercase_casual && recipe.directive.is_some_and(|d| d.styling == Styling::SemiCasual);
     let mut out = SegmentResult { raw: raw.to_string(), english, ..Default::default() };
-    let mut pieces = Vec::new();
+    let mut pieces: Vec<String> = Vec::new();
     let mut capitalize_next = false;
     let knows_word = recipe.knows_word.filter(|_| english);
     let plain = plain_terms(&recipe.vocabulary);
@@ -148,12 +153,16 @@ pub fn process_segment_until(
             }
             Piece::Speech(s) => s,
         };
+        let mid_sentence = speech.starts_with(char::is_lowercase) && pieces.last().is_some_and(|before| !before.ends_with('\n'));
         let mut text = if cleaner_applies {
             let cleaner = cleaner.as_deref_mut().expect("checked above");
             let directive = recipe.directive.expect("checked above");
             let mut cleaned = Vec::new();
             // S1-mini may turn a misheard name into something else.
+            let speech = join_spelled_letters(&speech);
             let speech = knows_word.map_or_else(|| speech.clone(), |known| apply_by_sound(&speech, &plain, &known).text);
+            let speech = if recipe.writes_numbers { write_figures(&speech) } else { speech };
+            let speech = resolve_corrections(cleaner, &speech, directive, itn, deadline);
             for c in chunk(&speech, WORD_BUDGET) {
                 if let Some(digits) = itn.filter(|_| recipe.writes_numbers).and_then(|itn| only_figures(&c, terminal, itn)) {
                     cleaned.push(digits);
@@ -177,6 +186,9 @@ pub fn process_segment_until(
         if recipe.layout_cues && !terminal {
             text = emoji_names(&text);
         }
+        if capitalizes {
+            text = capitalize_sentences(&text, !mid_sentence);
+        }
         if capitalize_next && !text.is_empty() {
             text = crate::text::layout::capitalize(&text);
             capitalize_next = false;
@@ -191,6 +203,34 @@ pub fn process_segment_until(
     }
     out.text = join_segment(&pieces);
     out
+}
+
+/// The most places in one dictation that get a look of their own.
+const CORRECTIONS: usize = 6;
+
+/// `text` with what the speaker took back removed. S1-mini misses many
+/// corrections in a long text and few in a short one, so it sees each place
+/// that may hold one alone. What the guard rejects stays as heard.
+fn resolve_corrections(cleaner: &mut dyn Cleaner, text: &str, directive: Directive, itn: Option<&dyn Itn>, deadline: Instant) -> String {
+    let text = drop_broken_starts(text);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for range in suspects(&text).into_iter().take(CORRECTIONS) {
+        let said = text[range.clone()].trim();
+        if Instant::now() >= deadline {
+            break;
+        }
+        let Ok(cleaned) = cleaner.clean(said, directive, deadline) else { break };
+        if cleaned.trim().is_empty() || reason(said, &cleaned, itn).is_some() || !only_takes_back(said, &cleaned) {
+            continue;
+        }
+        out.push_str(&text[done..range.start]);
+        out.push(' ');
+        out.push_str(&undo_title_case(said, cleaned.trim()));
+        done = range.end;
+    }
+    out.push_str(&text[done..]);
+    out.trim().to_string()
 }
 
 /// How many times a rejected chunk is halved and retried, bounding the
@@ -229,7 +269,7 @@ fn clean_guarded(
     };
     let Some(why) = reason(text, &result, itn) else {
         out.accepted += 1;
-        return strip_hesitations(&result);
+        return strip_hesitations(&undo_title_case(text, &result));
     };
     match halve(text).filter(|_| retries > 0) {
         Some((a, b)) => join(&[
@@ -238,7 +278,8 @@ fn clean_guarded(
         ]),
         None => {
             out.kept.push(KeptReason::Guard(why));
-            text.to_string()
+            let saved = salvage(text, &result, itn).map(|t| undo_title_case(text, &t));
+            strip_hesitations(saved.as_deref().unwrap_or(text))
         }
     }
 }
@@ -350,7 +391,38 @@ mod tests {
     }
 
     fn recipe(level: CleanupLevel, context: AppContext) -> Recipe {
-        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, vocabulary: vec![], knows_word: None }
+        Recipe { directive: Directive::for_recording(level, context, false), layout_cues: true, context, writes_numbers: true, lowercase_casual: false, vocabulary: vec![], knows_word: None }
+    }
+
+    /// Writes lowercase sentence starts, as S1-mini does in Casual.
+    struct Lower;
+
+    impl Cleaner for Lower {
+        fn clean(&mut self, text: &str, _: Directive, _: Instant) -> Result<String, CleanError> {
+            Ok(text.to_lowercase())
+        }
+    }
+
+    #[test]
+    fn casual_starts_sentences_with_a_capital() {
+        let raw = "ship it today. call me after.";
+        let mut r = recipe(CleanupLevel::Light, AppContext::General);
+        assert_eq!(process_segment(raw, Some("en"), &r, Some(&mut Lower), None).text, "Ship it today. Call me after.");
+        r.lowercase_casual = true;
+        assert_eq!(process_segment(raw, Some("en"), &r, Some(&mut Lower), None).text, raw);
+        let polished = recipe(CleanupLevel::Full, AppContext::General);
+        assert_eq!(process_segment(raw, Some("en"), &polished, Some(&mut Lower), None).text, raw, "only Casual is changed");
+    }
+
+    #[test]
+    fn casual_keeps_a_sentence_going_after_a_snippet() {
+        let mut r = recipe(CleanupLevel::Light, AppContext::General);
+        r.vocabulary = vec![VocabEntry::new(EntryKind::Snippet, "my email", "me@example.com")];
+        let out = process_segment("send my email to the client. then call me", Some("en"), &r, Some(&mut Lower), None);
+        assert_eq!(out.text, "Send me@example.com to the client. Then call me");
+        r.vocabulary = vec![VocabEntry::new(EntryKind::Snippet, "my hours", "9 a.m. to 5 p.m.")];
+        let out = process_segment("I work my hours on weekdays", Some("en"), &r, Some(&mut Lower), None);
+        assert!(out.text.ends_with("5 p.m. on weekdays"), "{}", out.text);
     }
 
     #[test]
@@ -387,10 +459,10 @@ mod tests {
 
     #[test]
     fn guard_and_fallback() {
-        let r = recipe(CleanupLevel::Light, AppContext::General);
+        let r = recipe(CleanupLevel::Full, AppContext::General);
         let mut fake = Fake { calls: vec![] };
         let out = process_segment("please do not drop it", None, &r, Some(&mut fake), None);
-        assert_eq!((out.text.as_str(), out.restored()), ("please do not drop it", 1));
+        assert_eq!((out.text.as_str(), out.restored()), ("Please do not drop it", 1));
         let out = process_segment("boom goes it", None, &r, Some(&mut fake), None);
         assert_eq!((out.text.as_str(), out.fallbacks()), ("boom goes it", 1));
         assert_eq!(out.kept, vec![KeptReason::Cleaner(CleanError::Failed("failed".into()))]);
@@ -487,6 +559,28 @@ mod tests {
         assert_eq!(fake.calls.len(), 3, "with number formatting off, S1-mini still writes the figures");
     }
 
+    /// Resolves a correction only in a short text, as S1-mini tends to.
+    struct ShortSighted(Vec<String>);
+
+    impl Cleaner for ShortSighted {
+        fn clean(&mut self, text: &str, _: Directive, _: Instant) -> Result<String, CleanError> {
+            self.0.push(text.to_string());
+            Ok(if text.split_whitespace().count() < 12 { text.replace("Tuesday, no, Wednesday", "Wednesday") } else { text.to_string() })
+        }
+    }
+
+    #[test]
+    fn a_correction_in_a_long_dictation_is_looked_at_alone() {
+        let r = recipe(CleanupLevel::Full, AppContext::General);
+        let mut cleaner = ShortSighted(vec![]);
+        let raw = "The page looks good now. We should meet on Tuesday, no, Wednesday. After that we can ship it to everyone.";
+        let out = process_segment(raw, Some("en"), &r, Some(&mut cleaner), None);
+        assert_eq!(out.text, "The page looks good now. We should meet on Wednesday. After that we can ship it to everyone.");
+        assert_eq!(cleaner.0[0], "We should meet on Tuesday, no, Wednesday.");
+        assert_eq!(cleaner.0.len(), 2);
+        assert_eq!(out.raw, raw);
+    }
+
     #[test]
     fn guard_restores_only_the_sentence_it_rejects() {
         let r = recipe(CleanupLevel::Full, AppContext::General);
@@ -494,7 +588,8 @@ mod tests {
         let out = process_segment("um ship it today. um do not drop the table. um call me after.", None, &r, Some(&mut fake), None);
         assert_eq!(out.restored(), 1);
         assert!(out.text.starts_with("Ship it today."), "{}", out.text);
-        assert!(out.text.contains("um do not drop the table."), "{}", out.text);
+        assert!(out.text.contains(" do not drop the table."), "{}", out.text);
+        assert!(!out.text.contains("um"), "{}", out.text);
         assert!(out.text.ends_with("Call me after."), "{}", out.text);
     }
 

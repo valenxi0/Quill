@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowsClockwise, ChartBar, ClockCounterClockwise, LinkSimple, Power, Scroll, Timer } from "@phosphor-icons/react";
+import { ArrowsClockwise, ChartBar, ClockCounterClockwise, LinkSimple, Microphone, Power, Scroll, Timer } from "@phosphor-icons/react";
 import { api, LINKS, type HistoryRetention } from "../lib/api";
 import type { Ctx } from "./App";
 import { Group, More, type Setting } from "./setting";
@@ -63,11 +63,41 @@ const history: Setting = {
     <ToggleRow
       icon={ClockCounterClockwise}
       label={label}
-      detail="Kept on this PC. Quill never keeps your audio."
+      detail="Kept on this PC."
       checked={ctx.state.settings.voiceDictation.historyEnabled}
       onChange={(historyEnabled) => ctx.saveVd({ historyEnabled })}
     />
   ),
+};
+
+const recordings: Setting = {
+  label: "Keep recordings",
+  words: "audio voice sound save play listen history privacy storage",
+  depends: { on: (ctx) => ctx.state.settings.voiceDictation.historyEnabled, within: history },
+  Row: ({ ctx, label }) => {
+    const [count, setCount] = useState(0);
+    const flip = async (historyAudio: boolean) => {
+      const kept = historyAudio ? 0 : await api.countRecordings();
+      if (kept > 0) setCount(kept);
+      else ctx.saveVd({ historyAudio });
+    };
+    return (
+      <>
+        <ToggleRow
+          icon={Microphone}
+          label={label}
+          detail="Saves the audio with each transcript, on this PC. About 2 MB a minute."
+          checked={ctx.state.settings.voiceDictation.historyAudio}
+          onChange={flip}
+        />
+        {count > 0 && (
+          <Confirm title="Stop keeping recordings?" action="Delete" onClose={() => setCount(0)} onConfirm={() => ctx.saveVd({ historyAudio: false })}>
+            {count === 1 ? "The 1 recording" : `All ${count} recordings`} Quill kept will be deleted. The transcripts stay.
+          </Confirm>
+        )}
+      </>
+    );
+  },
 };
 
 const RETENTION: { value: HistoryRetention; label: string }[] = [
@@ -79,8 +109,8 @@ const rank = (r: HistoryRetention) => RETENTION.findIndex((o) => o.value === r);
 const span = (r: HistoryRetention) => RETENTION[rank(r)]!.label.toLowerCase();
 
 const retention: Setting = {
-  label: "Delete transcripts after",
-  words: "history keep day week month privacy retention",
+  label: "Delete history after",
+  words: "transcripts recordings audio keep day week month privacy retention",
   depends: { on: (ctx) => ctx.state.settings.voiceDictation.historyEnabled, within: history },
   Row: ({ ctx, label }) => {
     const now = ctx.state.settings.voiceDictation.historyRetention;
@@ -239,7 +269,7 @@ const licenses: Setting = {
 };
 
 const app = [startAtLogin, updates];
-const privacy = [history, retention, insights];
+const privacy = [history, recordings, retention, insights];
 const more = [links, licenses];
 export const GENERAL = [...app, ...privacy, ...more];
 

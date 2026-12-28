@@ -195,9 +195,13 @@ impl ModelManager {
             if old.exists() {
                 let _ = tokio::fs::remove_dir_all(&old).await;
             }
-            tokio::fs::rename(&dir, &old).await.map_err(io)?;
-            tokio::fs::rename(&partial, &dir).await.map_err(io)?;
-            let _ = tokio::fs::remove_dir_all(&old).await;
+            tokio::task::spawn_blocking(move || {
+                swap_model(&dir, &partial, &old, |from, to| std::fs::rename(from, to))?;
+                if let Err(e) = std::fs::remove_dir_all(&old) {
+                    log::warn!("could not remove previous model: {e}");
+                }
+                Ok::<_, Failure>(())
+            }).await.map_err(|e| Failure::Message(e.to_string()))??;
         } else {
             tokio::fs::rename(&partial, &dir).await.map_err(io)?;
         }
@@ -275,6 +279,48 @@ impl ModelManager {
         }
         tokio::fs::rename(&part, dest).await.map_err(io)?;
         Ok(())
+    }
+}
+
+// Keep both renames and any rollback in one job, even if the caller drops its future.
+fn swap_model(
+    dir: &Path,
+    partial: &Path,
+    old: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), Failure> {
+    rename(dir, old).map_err(io)?;
+    if let Err(install) = rename(partial, dir) {
+        if let Err(rollback) = rename(old, dir) {
+            return Err(Failure::Message(format!(
+                "Model install failed ({install}) and restore failed ({rollback}). Previous model remains at {}.", old.display()
+            )));
+        }
+        return Err(io(install));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    #[test]
+    fn promotion_failure_restores_the_previous_model_or_reports_both_errors() {
+        let (dir, partial, old) = (Path::new("model"), Path::new("partial"), Path::new("old"));
+        for blocked in [false, true] {
+            let mut calls = Vec::new();
+            let result = swap_model(dir, partial, old, |from, to| {
+                calls.push((from.to_owned(), to.to_owned()));
+                if from == partial { return Err(std::io::Error::other("install blocked")); }
+                if blocked && from == old { return Err(std::io::Error::other("rollback blocked")); }
+                Ok(())
+            });
+            let Err(Failure::Message(msg)) = result else { panic!() };
+            assert!(msg.contains("install blocked"));
+            assert_eq!(msg.contains("rollback blocked"), blocked);
+            assert_eq!(calls, [(dir, old), (partial, dir), (old, dir)].map(|(a, b)| (a.to_owned(), b.to_owned())));
+        }
     }
 }
 

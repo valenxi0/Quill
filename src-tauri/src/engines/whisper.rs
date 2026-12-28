@@ -100,7 +100,7 @@ impl SpeechEngine for Whisper {
         } else {
             request.language.clone()
         };
-        Ok(Transcript { text: tidy_whisper(&text), language: detected })
+        Ok(Transcript { text: tidy_whisper(&text), language: detected, ..Default::default() })
     }
 
     fn unload(&mut self) {

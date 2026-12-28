@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use quill_core::engines::{ascii_path, bpe_vocab_from_tokens, single_char_pieces, spellable};
 use quill_core::segments::{pad, split};
+use quill_core::stitch::{self, swap_names, words, Word};
 use quill_core::text::finish::{join_seams, strip_special_tokens};
 use quill_core::text::vocabulary::{hotword_terms, MAX_HOTWORDS};
 use sherpa_onnx::{OfflineCohereTranscribeModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
@@ -22,10 +23,10 @@ fn file(dir: &Path, name: &str) -> Result<Option<String>, String> {
 }
 
 fn decode(rec: &OfflineRecognizer, samples: &[f32], language: Option<&str>) -> Result<String, String> {
-    decode_with(rec, samples, language, &[])
+    decode_with(rec, samples, language, &[]).map(|(text, _)| text)
 }
 
-fn decode_with(rec: &OfflineRecognizer, samples: &[f32], language: Option<&str>, hotwords: &[String]) -> Result<String, String> {
+fn decode_with(rec: &OfflineRecognizer, samples: &[f32], language: Option<&str>, hotwords: &[String]) -> Result<(String, Vec<Word>), String> {
     let stream = if hotwords.is_empty() { rec.create_stream() } else { rec.create_stream_with_hotwords(&hotwords.join("/")) };
     if let Some(lang) = language {
         stream.set_option("language", lang);
@@ -33,7 +34,8 @@ fn decode_with(rec: &OfflineRecognizer, samples: &[f32], language: Option<&str>,
     stream.accept_waveform(16_000, samples);
     rec.decode(&stream);
     let result = stream.get_result().ok_or("The recognizer returned no result.")?;
-    Ok(result.text.trim().to_string())
+    let words = words(&result.text, &result.tokens, result.timestamps.as_deref().unwrap_or_default());
+    Ok((result.text.trim().to_string(), words))
 }
 
 pub(crate) const HOTWORDS_SCORE: f32 = 1.5;
@@ -107,6 +109,10 @@ pub struct Parakeet {
     dir: PathBuf,
     threads: usize,
     rec: Option<OfflineRecognizer>,
+    /// Hears the same audio again for the vocabulary. Beam search, which
+    /// hotwords need, drops speech after a pause, so only names are taken
+    /// from it.
+    names: Option<OfflineRecognizer>,
     decoding: Decoding,
     hotwords: Hotwords,
     pieces: HashSet<char>,
@@ -114,7 +120,7 @@ pub struct Parakeet {
 
 impl Parakeet {
     pub fn new(dir: PathBuf, threads: usize, hotwords: Hotwords) -> Self {
-        Self { dir, threads, rec: None, decoding: Decoding::Greedy, hotwords, pieces: HashSet::new() }
+        Self { dir, threads, rec: None, names: None, decoding: Decoding::Greedy, hotwords, pieces: HashSet::new() }
     }
 
     fn target(&self) -> Decoding {
@@ -141,24 +147,24 @@ impl SpeechEngine for Parakeet {
         if self.is_loaded() {
             return Ok(());
         }
-        self.rec = None;
         let mut decoding = self.target();
-        let mut rec = None;
+        self.names = None;
         if decoding == Decoding::Hotwords {
-            rec = self.create_hotwords()?;
-            if rec.is_none() {
+            self.names = self.create_hotwords()?;
+            if self.names.is_none() {
                 decoding = Decoding::Unavailable;
             }
-            self.hotwords.unavailable.store(rec.is_none(), Relaxed);
+            self.hotwords.unavailable.store(self.names.is_none(), Relaxed);
         }
-        let rec = match rec {
-            Some(rec) => rec,
-            None => OfflineRecognizer::create(&parakeet_config(&self.dir, self.threads, None)?)
-                .ok_or("Parakeet could not start. The model files may be damaged.")?,
-        };
+        if self.rec.is_none() {
+            let rec = OfflineRecognizer::create(&parakeet_config(&self.dir, self.threads, None)?)
+                .ok_or("Parakeet could not start. The model files may be damaged.")?;
+            self.rec = Some(rec);
+        }
         // Warm up so the first dictation doesn't pay for graph initialization.
-        let _ = decode(&rec, &vec![0.0; 16_000], None);
-        self.rec = Some(rec);
+        for rec in self.rec.iter().chain(&self.names) {
+            let _ = decode(rec, &vec![0.0; 16_000], None);
+        }
         self.decoding = decoding;
         Ok(())
     }
@@ -168,16 +174,30 @@ impl SpeechEngine for Parakeet {
     }
 
     fn transcribe(&mut self, samples: &[f32], request: &TranscribeRequest) -> Result<Transcript, String> {
-        let hotwords = match self.decoding {
-            Decoding::Hotwords => hotword_terms(&request.vocabulary_terms, |t| spellable(t, &self.pieces), MAX_HOTWORDS),
-            _ => Vec::new(),
-        };
         let rec = self.rec.as_ref().ok_or("Parakeet is not loaded.")?;
-        Ok(Transcript { text: decode_with(rec, &pad(samples, MIN_SECONDS), None, &hotwords)?, language: None })
+        let samples = pad(samples, MIN_SECONDS);
+        let hotwords = hotword_terms(&request.vocabulary_terms, |t| spellable(t, &self.pieces), MAX_HOTWORDS);
+        let names = self.names.as_ref().filter(|_| !hotwords.is_empty());
+        // Side by side, so the speaker hardly waits for the second hearing.
+        let (heard, hinted) = std::thread::scope(|s| {
+            let hinted = names.map(|names| s.spawn(|| decode_with(names, &samples, None, &hotwords)));
+            (decode_with(rec, &samples, None, &[]), hinted.map(|h| h.join()))
+        });
+        let (mut text, mut words) = heard?;
+        if words.is_empty() && !text.is_empty() {
+            log::warn!("parakeet: no usable word times, so this piece is not joined");
+        }
+        match hinted {
+            Some(Ok(Ok((_, hinted)))) if swap_names(&mut words, &hinted, &hotwords) => text = stitch::text(&words),
+            Some(Err(_) | Ok(Err(_))) => log::warn!("parakeet: the second hearing for names failed"),
+            _ => {}
+        }
+        Ok(Transcript { text, words, language: None })
     }
 
     fn unload(&mut self) {
         self.rec = None;
+        self.names = None;
         self.decoding = Decoding::Greedy;
     }
 
@@ -235,7 +255,7 @@ impl SpeechEngine for Cohere {
             .into_iter()
             .map(|r| decode(rec, &pad(&samples[r], MIN_SECONDS), Some(&lang)).map(|t| strip_special_tokens(&t)))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Transcript { text: join_seams(&pieces), language: Some(lang) })
+        Ok(Transcript { text: join_seams(&pieces), language: Some(lang), ..Default::default() })
     }
 
     fn unload(&mut self) {

@@ -26,17 +26,27 @@ struct OnClipboard {
 }
 
 impl OnClipboard {
+    // Even a failed write can change the clipboard. Restore only over our
+    // latest change, including when cancellation interrupts a split paste.
+    fn track_write(&mut self, result: Result<u32, paste::WriteFailed>) -> bool {
+        self.sequence = match result {
+            Ok(sequence) | Err(paste::WriteFailed::Emptied { sequence }) => sequence,
+            Err(paste::WriteFailed::NotOpened) => return false,
+        };
+        result.is_ok()
+    }
+
     /// After a paste, give the user's copy back once the app has read the
     /// transcript. Without one the transcript stays, unless the dictation
-    /// was cancelled.
-    fn finish(self, target: &target::Target, pasted: bool, cancelled: bool) {
+    /// was cancelled or the final clipboard write failed.
+    fn finish(self, target: &target::Target, pasted: bool, restore_now: bool) {
         if !pasted {
             input_activity::stop();
         }
         let Some(saved) = self.saved else { return };
         if pasted {
             saved.restore_after(paste::restore_delay(target), self.sequence);
-        } else if cancelled {
+        } else if restore_now {
             saved.restore_now(self.sequence);
         }
     }
@@ -64,7 +74,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn deliver(self: &Arc<Self>, cfg: &SessionConfig, result: SegmentResult, mut metrics: Metrics, stopped: Instant, rms: f32) {
+    pub(super) fn deliver(self: &Arc<Self>, cfg: &SessionConfig, result: SegmentResult, samples: &[f32], mut metrics: Metrics, stopped: Instant, rms: f32) {
         if !self.is_current(cfg.generation) {
             return;
         }
@@ -122,10 +132,15 @@ impl Controller {
             input_at_paste.set(input_activity::count());
             still_current()
         };
+        let mut copied = true;
         let front = if chunks.len() > 1 {
-            let sent = paste_in_pieces(&cfg.target, &chunks, before_keys);
+            let sent = paste_in_pieces(&cfg.target, &chunks, before_keys, |chunk| {
+                clipboard.track_write(paste::try_write_clipboard_text(chunk))
+            });
             // Leave the whole text on the clipboard, not the last piece.
-            clipboard.sequence = paste::write_clipboard_text(&delivery.text).unwrap_or(clipboard.sequence);
+            if still_current() {
+                copied = clipboard.track_write(paste::try_write_clipboard_text(&delivery.text));
+            }
             sent
         } else {
             paste::paste(&cfg.target, before_keys)
@@ -141,9 +156,11 @@ impl Controller {
                 last.sent(input_at_paste.get(), entered);
             }
         }
-        clipboard.finish(&cfg.target, pasted, !still_current());
+        clipboard.finish(&cfg.target, pasted, !copied || !still_current());
 
         let outcome = match (pasted, entered) {
+            (false, _) if !copied => return self.fail_session(cfg.generation, DictationError::ClipboardFailed),
+            (true, _) if !copied => "Pasted, clipboard update failed",
             (true, true) => "Pasted and sent",
             (true, false) => "Paste sent",
             _ => "Copied only",
@@ -162,7 +179,7 @@ impl Controller {
             // Cancelled during delivery: nothing is recorded or learned.
             return;
         }
-        self.record(cfg, std::slice::from_ref(&result), &raw, &text, metrics, release_to_paste, pasted);
+        self.record(cfg, std::slice::from_ref(&result), &raw, &text, samples, metrics, release_to_paste, pasted);
         self.shell.state_changed();
     }
 
@@ -189,17 +206,33 @@ impl Controller {
     }
 }
 
-pub(super) fn paste_in_pieces(target: &target::Target, chunks: &[String], still_current: impl Fn() -> bool) -> Option<paste::Front> {
+pub(super) fn paste_in_pieces(
+    target: &target::Target,
+    chunks: &[String],
+    still_current: impl Fn() -> bool,
+    mut write: impl FnMut(&str) -> bool,
+) -> Option<paste::Front> {
     let mut front = None;
     for (i, chunk) in chunks.iter().enumerate() {
         if i > 0 {
             // Let the app read the clipboard before it changes.
             std::thread::sleep(Duration::from_millis(150));
         }
-        if !still_current() || !paste::set_clipboard_text(chunk) {
+        if !still_current() || !write(chunk) {
             return None;
         }
         front = Some(paste::paste(target, &still_current)?);
     }
     front
+}
+
+#[test]
+fn split_paste_tracks_last_owned_sequence_even_on_failure() {
+    let mut clipboard = OnClipboard { saved: None, sequence: 1 };
+    assert!(clipboard.track_write(Ok(2)));
+    assert_eq!(clipboard.sequence, 2);
+    assert!(!clipboard.track_write(Err(paste::WriteFailed::NotOpened)));
+    assert_eq!(clipboard.sequence, 2);
+    assert!(!clipboard.track_write(Err(paste::WriteFailed::Emptied { sequence: 3 })));
+    assert_eq!(clipboard.sequence, 3);
 }

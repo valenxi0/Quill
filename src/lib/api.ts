@@ -71,6 +71,8 @@ export interface VoiceDictation {
   rawHotkey: Hotkey | null;
   cleanupLevel: CleanupLevel;
   formalRegister: boolean;
+  /** Casual starts sentences in lowercase. */
+  lowercaseCasual: boolean;
   layoutCues: boolean;
   language: string;
   writesNumbers: boolean;
@@ -95,6 +97,8 @@ export interface VoiceDictation {
   /** Put the previous clipboard back after a paste. */
   restoreClipboard: boolean;
   historyRetention: HistoryRetention;
+  /** Keep the audio of each dictation as long as its history entry. */
+  historyAudio: boolean;
   /** How the recording pill draws your voice. */
   pillStyle: PillStyle;
 }
@@ -257,6 +261,7 @@ export interface HistoryEntry {
   createdAt: string;
   /** Why cleanup kept some words as heard. Absent in older entries. */
   cleanupNote?: string | null;
+  hasRecording: boolean;
 }
 
 /** A history entry cleaned again. */
@@ -308,6 +313,9 @@ export const api = {
   /** Newest first; `query` matches the text, the words heard, and the app. At most 200. */
   getHistory: (query = "", limit = 20) => invoke<HistoryEntry[]>("get_history", { query, limit }),
   clearHistory: () => invoke<void>("clear_history"),
+  /** An entry's audio, as a WAV file. */
+  getRecording: (id: string) => invoke<ArrayBuffer>("get_recording", { id }),
+  countRecordings: () => invoke<number>("count_recordings"),
   /** How many entries keeping history for `keep` would delete now. */
   countExpiringHistory: (keep: HistoryRetention) => invoke<number>("count_expiring_history", { keep }),
   getInsights: () => invoke<Insights>("get_insights"),

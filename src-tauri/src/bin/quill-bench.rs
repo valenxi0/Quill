@@ -3,6 +3,7 @@
 //! `quill-bench --download assetId…`: fetch models through Quill's downloader.
 //! `quill-bench --s1`: S1-mini load and cleanup time on one text.
 //! `quill-bench --s1-lookup <dir>`: S1-mini with and without prompt lookup.
+//! `quill-bench --cleanup <dir>`: what cleanup changes in transcripts.
 //! `quill-bench --segments <dir>`: wait after release by early-segment window.
 //! `quill-bench --vocabulary <dir>`: vocabulary matched as written and by sound.
 //! `quill-bench --hotwords <dir>`: Parakeet hotword experiment (see bench.rs).
@@ -16,6 +17,7 @@ fn main() {
         "--s1" => bench::s1_speed(),
         #[cfg(feature = "llama")]
         "--s1-lookup" => bench::s1::lookup(rest),
+        "--cleanup" => bench::s1::cleanup(rest),
         #[cfg(feature = "sherpa")]
         "--segments" => bench::segments::run(rest),
         #[cfg(all(feature = "sherpa", feature = "llama"))]

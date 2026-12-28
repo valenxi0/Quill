@@ -28,6 +28,9 @@ const noon = (iso: string) => new Date(`${iso}T12:00:00`);
 /** "March 3" from "yyyy-MM-dd". */
 export const monthDay = (iso: string) => noon(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 
+/** "Mar 3", for tight places. */
+export const shortDay = (iso: string) => noon(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
 export const weekday = (iso: string) => noon(iso).toLocaleDateString("en-US", { weekday: "short" });
 
 export function shortWhen(iso: string): string {

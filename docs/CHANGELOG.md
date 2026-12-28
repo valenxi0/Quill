@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.4.1] - 2026-12-27
+
+### Added
+
+- Keep recordings, in Settings under Privacy: saves the audio of each dictation with its transcript, so you can play it back from Recent and compare it with what Quill typed. A recording is deleted together with its transcript, after a day, a week or a month. It needs about 2 MB a minute, stays on your PC, and is off by default.
+
+### Changed
+
+- Pausing to think ends fewer sentences by mistake in longer dictations with Parakeet, and fewer words go missing around a pause. Quill recognizes each stretch together with the one before it.
+- Casual starts sentences with a capital. For the lowercase look it had before, turn on Lowercase Casual, under More on the Writing page.
+- Home shows your week, your streak and your totals in one card at the top.
+- Adding vocabulary has a new window: type a word once, and beside it everything Quill hears instead. It warns when that is an everyday word, takes pasted lists, and no longer flickers. A word is one row on the page, however many ways it is misheard.
+- "Listen for these words" can no longer lose other words after a pause. Quill hears each stretch twice and takes only your vocabulary words from the second time.
+
+### Fixed
+
+- When you correct yourself in a longer dictation ("on Tuesday, no, Wednesday"), only the correction stays. Cleanup did this in short dictations and often left both in long ones.
+- Cleanup no longer drops a phrase that carries meaning, such as "Question," or half of a question you started over. Repeats and corrections still go. A letter or word you name, as in "the letter A", stays too.
+- A dictation after an attached picture starts with a capital.
+- Numbers such as "six point three" and names such as "T three" are written as 6.3 and T3 before cleanup, which could write "T-Hrees" or give up on the whole dictation.
+- When cleanup makes one bad change to a sentence, Quill undoes only that change. Before, the whole sentence stayed as heard, fillers included.
+- Cleanup no longer puts words or quotes you didn't say into a rambling sentence in a longer dictation.
+- Letters you spell out, such as "P S T", are written together.
+- The first words of a dictation could be cut off when the PC was busy.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

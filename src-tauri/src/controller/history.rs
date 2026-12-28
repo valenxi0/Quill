@@ -19,6 +19,7 @@ impl Controller {
         results: &[SegmentResult],
         raw: &str,
         text: &str,
+        samples: &[f32],
         mut metrics: Metrics,
         release_to_paste: Duration,
         pasted: bool,
@@ -30,9 +31,10 @@ impl Controller {
         let vd = &settings.voice_dictation;
         let app_name = if cfg.target.app_name.is_empty() { "Unknown app".to_string() } else { cfg.target.app_name.clone() };
         if cfg.history_at_start && vd.history_enabled {
+            let id = uuid::Uuid::new_v4();
             self.stores.history.update(|h| {
                 h.add(HistoryEntry {
-                    id: uuid::Uuid::new_v4(),
+                    id,
                     text: text.to_string(),
                     raw: raw.to_string(),
                     level: Some(cfg.level),
@@ -46,6 +48,9 @@ impl Controller {
                     cleanup_note: cleanup_note(results),
                 })
             });
+            if cfg.recordings_at_start && vd.keeps_recordings() {
+                crate::recordings::save(&self.stores, id, samples);
+            }
             self.shell.history_changed();
         }
         if vd.insights_enabled {

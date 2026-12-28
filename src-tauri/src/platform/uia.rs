@@ -74,7 +74,10 @@ pub struct FocusInfo {
 /// some apps put in.
 unsafe fn range_text(range: &IUIAutomationTextRange, max: i32) -> Option<String> {
     let text = unsafe { range.GetText(max) }.ok()?.to_string();
-    Some(text.replace("\r\n", "\n").replace('\r', "\n").replace('\u{FFFC}', ""))
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    // A picture right before the caret stands apart from what is said next.
+    let after_object = text.trim_end_matches([' ', '\t']).ends_with('\u{FFFC}');
+    Some(text.replace('\u{FFFC}', "") + if after_object { "\n" } else { "" })
 }
 
 /// Before, after, and the selection, through the element's TextPattern.

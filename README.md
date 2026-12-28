@@ -39,7 +39,7 @@ In the middle of a sentence Quill starts lowercase and drops a full stop the sen
 
 ## Privacy
 
-Quill processes audio in memory and discards it after transcription. Recognition and cleanup do not send audio or text to a server. Downloads and update checks need an internet connection.
+Quill processes audio in memory and discards it after transcription, unless you turn on Keep recordings. Recognition and cleanup do not send audio or text to a server. Downloads and update checks need an internet connection.
 
 Sketch screenshots are saved on your PC, in `%LOCALAPPDATA%\Quill\Sketches`, for 24 hours by default. Under **Dictation > Sketch**, choose 1 hour, 24 hours, or 7 days. The setting also applies to existing Sketch folders. Quill checks for expired folders on launch and every five minutes while running.
 
@@ -47,7 +47,7 @@ Sketch screenshots are saved on your PC, in `%LOCALAPPDATA%\Quill\Sketches`, for
 
 **Paste format** controls the attachments. Choose Overview for one sheet, Individual screenshots for separate images, or Screenshots with zooms for extra close-ups. Overview keeps the individual files in the same folder. Terminals receive paths to the selected images.
 
-Insights store counts on your PC, including words dictated and the app you used. Transcript history is off by default. If you enable it, Quill keeps what it heard and what it pasted on your PC for a day, a week, or a month (a day unless you change it). You can search it and redo any entry in another style. You can turn both features off in Settings.
+Insights store counts on your PC, including words dictated and the app you used. Transcript history is off by default. If you enable it, Quill keeps what it heard and what it pasted on your PC for a day, a week, or a month (a day unless you change it). You can search it and redo any entry in another style. Keep recordings, also off by default, saves the audio with each entry so you can play it back. A recording is deleted together with its entry. You can turn both features off in Settings.
 
 ## Build and contribute
 
@@ -60,3 +60,8 @@ Quill is [MIT licensed](LICENSE). Bundled runtimes and downloaded models have th
 If Windows 11 says **"Smart App Control blocked an app"** when installing or opening Quill, you can turn it off under **Windows Security > App & browser control > Smart App Control settings > Off**, then retry. This disables that protection for all apps. Updated Windows versions let you turn it back on; older versions may require a Windows reset or reinstall. See [Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
 
 For other installation, microphone, or shortcut issues, see the [setup guide](docs/SETUP-GUIDE.md#troubleshooting).
+
+
+### Experimental Sketch delivery
+
+Launch Quill with `QUILL_SKETCH_FILE_PASTE=1` to try sending multiple saved images as one file list to T3 Code or T3 Code (Nightly) on Windows. This is off by default. A failed file-list write falls back to individual images. Once a paste is attempted Quill cannot confirm attachment receipt, so check the composer before sending. The screenshot folder remains available for recovery.

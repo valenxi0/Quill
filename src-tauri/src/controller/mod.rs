@@ -22,7 +22,7 @@ use quill_core::context::AppContext;
 use quill_core::engines::{AssetId, EngineId};
 use quill_core::errors::DictationError;
 use quill_core::pipeline::Recipe;
-use quill_core::segments::EarlySegmenter;
+use quill_core::segments::{EarlySegmenter, Piece};
 use quill_core::settings::CleanupLevel;
 use quill_core::state::{Activation, Binding, Phase};
 use quill_core::stats::Metrics;
@@ -67,10 +67,16 @@ pub enum NotReady {
     MicUnavailable,
 }
 
+struct Startup {
+    sketch: bool,
+    finish: bool,
+    cancelled: bool,
+}
+
 struct Session {
     generation: u64,
     /// A Sketch is cut where its marks were drawn, not at pauses.
-    sketch: bool,
+    sketch: Option<Arc<crate::sketch::Session>>,
     recording: Option<Recording>,
     segmenter: EarlySegmenter,
     worker: Sender<Job>,
@@ -96,16 +102,12 @@ struct Preview {
 /// The longest stretch of audio a preview decodes.
 const PREVIEW_WINDOW: usize = SAMPLE_RATE * 15;
 
-/// What the recognizer heard in one stretch of audio, before cleanup.
-struct Heard {
-    text: String,
-    language: Option<String>,
-}
-
 enum Job {
-    Segment(Vec<f32>),
+    /// The audio of `piece`, with its context.
+    Segment { samples: Vec<f32>, piece: Piece },
+    /// `samples` is the whole recording.
+    Finish { samples: Vec<f32>, stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
     SketchPiece(std::ops::Range<usize>, Vec<f32>),
-    Finish { stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
     Sketch {
         samples: Vec<f32>,
         speech: Option<SpeechMap>,
@@ -124,6 +126,7 @@ struct SessionConfig {
     level: CleanupLevel,
     target: target::Target,
     history_at_start: bool,
+    recordings_at_start: bool,
     spoken_enter: bool,
     splits_terminal_pastes: bool,
     /// Vocabulary output whose casing survives fitting to the cursor.
@@ -148,12 +151,10 @@ pub struct Controller {
     generation: AtomicU64,
     phase: Mutex<DictationView>,
     session: Mutex<Option<Session>>,
-    /// The Sketch being recorded, if any.
-    sketch: Mutex<Option<Arc<crate::sketch::Session>>>,
     /// Bumped by each outcome, so a stale hold timer can't reset a newer one.
     outcome_seq: AtomicU64,
     watch_generation: AtomicU64,
-    starting: std::sync::atomic::AtomicBool,
+    starting: Mutex<Option<Startup>>,
     shortcut: Mutex<Shortcut>,
     last_paste: Mutex<Option<LastPaste<target::Target>>>,
     pub warm_error: Mutex<Option<String>>,
@@ -180,10 +181,9 @@ impl Controller {
             generation: AtomicU64::new(0),
             phase: Mutex::new(DictationView::default()),
             session: Mutex::new(None),
-            sketch: Mutex::new(None),
             outcome_seq: AtomicU64::new(0),
             watch_generation: AtomicU64::new(0),
-            starting: std::sync::atomic::AtomicBool::new(false),
+            starting: Mutex::new(None),
             shortcut: Mutex::new(Shortcut::default()),
             last_paste: Mutex::new(None),
             warm_error: Mutex::new(None),

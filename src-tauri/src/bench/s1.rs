@@ -7,13 +7,35 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use quill_core::pipeline::cleanup_budget;
+use quill_core::context::AppContext;
+use quill_core::pipeline::{cleanup_budget, process_segment, CleanError, Cleaner, Recipe};
 use quill_core::text::chunker::{chunk, WORD_BUDGET};
 use quill_core::text::directive::Directive;
+use quill_core::text::numbers::default_itn;
 
 use super::percentile;
-use crate::engines::s1::{Lookup, S1Mini};
+use crate::engines::s1::{Lookup, S1Mini, LOGITS};
 use crate::engines::TextCleaner;
+
+fn parse_lookup(value: &str) -> Option<Lookup> {
+    let mut fields = value.split('/');
+    let lookup = Lookup {
+        match_tokens: fields.next()?.parse().ok()?,
+        max_draft: fields.next()?.parse().ok()?,
+        margin: fields.next()?.parse().ok()?,
+    };
+    // The batch also needs one output for the token preceding the draft.
+    (fields.next().is_none() && lookup.match_tokens > 0 && lookup.max_draft < LOGITS as usize
+        && lookup.margin.is_finite() && lookup.margin >= 0.0).then_some(lookup)
+}
+
+#[test]
+fn lookup_reserves_one_logit_and_rejects_malformed_fields() {
+    assert!(parse_lookup("1/63/0").is_some());
+    for value in ["0/1/0", "1/64/0", "1/1/NaN", "1/1/-1", "1/1/0/1"] {
+        assert!(parse_lookup(value).is_none());
+    }
+}
 
 fn median(v: &[f64]) -> f64 {
     let mut v = v.to_vec();
@@ -32,16 +54,12 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
             "--drafts" => {
                 ways = v
                     .split(',')
-                    .map(|w| {
-                        let mut n = w.split('/');
-                        let mut next = || n.next();
-                        Some(Some(Lookup { match_tokens: next()?.parse().ok()?, max_draft: next()?.parse().ok()?, margin: next()?.parse().ok()? }))
-                    })
+                    .map(|w| parse_lookup(w).map(Some))
                     .collect::<Option<_>>()
-                    .ok_or("--drafts needs match/draft/margin,…")?;
+                    .ok_or_else(|| format!("--drafts needs match/draft/margin with match > 0, draft < {LOGITS} and finite margin >= 0"))?;
             }
-            "--passes" => passes = v.parse().map_err(|_| "--passes needs a number")?,
-            "--limit" => limit = v.parse().map_err(|_| "--limit needs a number")?,
+            "--passes" => passes = super::positive_count(a, v)?,
+            "--limit" => limit = super::positive_count(a, v)?,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -54,6 +72,7 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .flat_map(|t| chunk(t.trim().trim_start_matches('\u{feff}'), WORD_BUDGET))
         .collect();
+    if texts.is_empty() { return Err("no text chunks to benchmark".into()); }
     texts.sort_by_key(|t| t.split_whitespace().count());
     let step = texts.len().div_ceil(limit).max(1);
     let texts: Vec<String> = texts.into_iter().step_by(step).collect();
@@ -106,4 +125,57 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         report.push(serde_json::json!({ "way": label, "ms": medians[w], "outputs": outputs[w], "different": different }));
     }
     super::write_report("s1-lookup.json", &serde_json::json!({ "texts": texts, "ways": report }))
+}
+
+struct Live(S1Mini, Vec<(String, String)>);
+
+impl Cleaner for Live {
+    fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
+        let out = self.0.clean(text, directive, deadline)?;
+        self.1.push((text.to_string(), out.clone()));
+        Ok(out)
+    }
+}
+
+/// `quill-bench --cleanup <dir>`: every `.txt` in `<dir>`, a transcript as it
+/// was heard, through Polished cleanup and its guard. Shows what cleanup
+/// changes in real dictations.
+pub fn cleanup(args: &[String]) -> Result<(), String> {
+    let dir = PathBuf::from(args.first().ok_or("usage: --cleanup <dir>")?);
+    let models = crate::models::ModelManager::new(crate::paths::models_dir(), || {});
+    let mut s1 = S1Mini::new(models.weights(quill_core::engines::AssetId::S1Mini), crate::platform::system::inference_threads());
+    s1.load()?;
+    let mut cleaner = Live(s1, Vec::new());
+    let itn = default_itn();
+    let recipe = Recipe {
+        directive: Some(Directive::default()),
+        layout_cues: true,
+        context: AppContext::General,
+        writes_numbers: true,
+        lowercase_casual: false,
+        vocabulary: vec![],
+        knows_word: None,
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    files.sort();
+    let mut report = Vec::new();
+    for path in files {
+        let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let start = Instant::now();
+        let out = process_segment(raw.trim(), Some("en"), &recipe, Some(&mut cleaner), itn.as_deref());
+        report.push(serde_json::json!({
+            "clip": path.file_stem().unwrap_or_default().to_string_lossy(),
+            "raw": out.raw,
+            "text": out.text,
+            "kept": out.kept.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>(),
+            "retries": out.retries,
+            "calls": std::mem::take(&mut cleaner.1),
+            "ms": start.elapsed().as_secs_f64() * 1000.0,
+        }));
+    }
+    super::write_report("cleanup.json", &serde_json::json!(report))
 }

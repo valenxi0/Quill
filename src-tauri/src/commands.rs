@@ -196,12 +196,34 @@ pub fn redo_history(q: Q, id: uuid::Uuid, level: CleanupLevel) -> Result<Redone,
     Ok(Redone { text, cleanup_note })
 }
 
+/// A history entry as Settings lists it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    #[serde(flatten)]
+    entry: HistoryEntry,
+    has_recording: bool,
+}
+
 /// The newest records matching `query` (all of them when empty), at most
 /// `limit` (20 by default, 200 at most).
 #[tauri::command]
-pub fn get_history(q: Q, query: Option<String>, limit: Option<usize>) -> Vec<HistoryEntry> {
+pub fn get_history(q: Q, query: Option<String>, limit: Option<usize>) -> Vec<Listed> {
     app::purge_history(&q);
-    q.stores.history.read(|h| h.search(query.as_deref().unwrap_or(""), limit.unwrap_or(20)))
+    let found = q.stores.history.read(|h| h.search(query.as_deref().unwrap_or(""), limit.unwrap_or(20)));
+    found.into_iter().map(|entry| Listed { has_recording: crate::recordings::exists(entry.id), entry }).collect()
+}
+
+/// A history entry's audio, as a WAV file.
+#[tauri::command(async)]
+pub fn get_recording(id: uuid::Uuid) -> Result<tauri::ipc::Response, String> {
+    crate::recordings::for_playback(id).map(tauri::ipc::Response::new).map_err(|_| "This recording is gone.".into())
+}
+
+/// How many recordings turning them off would delete.
+#[tauri::command]
+pub fn count_recordings(q: Q) -> usize {
+    q.stores.history.read(|h| h.entries.iter().filter(|e| crate::recordings::exists(e.id)).count())
 }
 
 /// How many records keeping them for `keep` would delete now, so the
@@ -214,6 +236,7 @@ pub fn count_expiring_history(q: Q, keep: quill_core::history::Retention) -> usi
 #[tauri::command]
 pub fn clear_history(app: AppHandle, q: Q) {
     q.stores.history.update(|h| h.clear());
+    crate::recordings::sweep(&q.stores);
     notify(&app);
 }
 

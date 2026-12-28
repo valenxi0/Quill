@@ -23,6 +23,11 @@ mod imp {
         Some(path.to_string_lossy().into_owned())
     }
 
+    /// Silero's step. The detector places the start of speech by the end of
+    /// what it was last fed, so a longer stretch fed at once (a slow start, a
+    /// busy PC) would put it too late and trim the first words away.
+    const STEP: usize = 512;
+
     pub struct Vad {
         detector: VoiceActivityDetector,
         fed: usize,
@@ -37,7 +42,7 @@ mod imp {
                     threshold: 0.4,
                     min_silence_duration: 0.3,
                     min_speech_duration: 0.12,
-                    window_size: 512,
+                    window_size: STEP as i32,
                     max_speech_duration: 20.0,
                 },
                 sample_rate: 16_000,
@@ -69,9 +74,9 @@ mod imp {
 
         /// Feed the samples that follow the ones already fed.
         pub fn accept(&mut self, new: &[f32]) {
-            if !new.is_empty() {
-                self.detector.accept_waveform(new);
-                self.fed += new.len();
+            for step in new.chunks(STEP) {
+                self.detector.accept_waveform(step);
+                self.fed += step.len();
                 self.drain();
             }
         }

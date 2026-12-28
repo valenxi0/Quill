@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,10 +14,11 @@ use quill_core::text::finish::join;
 use quill_core::speech::{has_speech, SpeechMap, SAMPLE_RATE};
 use quill_core::text::spoken::paste_chunks;
 
+use crate::engines::Transcript;
 use crate::platform::{paste, uia};
 
 use super::deliver::paste_in_pieces;
-use super::{Controller, DictationView, Heard, Metrics, SessionConfig};
+use super::{Controller, DictationView, Job, Metrics, SessionConfig};
 
 fn parts(samples: &[f32], range: Range<usize>) -> impl Iterator<Item = Range<usize>> {
     let start = range.start;
@@ -33,13 +34,51 @@ pub(super) fn completed_parts(samples: &[f32], marks: &[(usize, usize)]) -> Vec<
         .collect()
 }
 
+#[derive(Default)]
+pub(super) struct SketchAhead {
+    audio: Vec<f32>,
+    scheduled: HashSet<Range<usize>>,
+}
+
+impl SketchAhead {
+    // Only the new tail is copied under the microphone lock. Reallocation,
+    // cut selection and speech checks happen after releasing both locks.
+    pub(super) fn tail(&self, samples: &[f32]) -> Vec<f32> {
+        samples[self.audio.len()..].to_vec()
+    }
+
+    pub(super) fn next(
+        &mut self,
+        tail: &[f32],
+        marks: &[(usize, usize)],
+        speech: Option<&SpeechMap>,
+    ) -> Option<Job> {
+        self.audio.extend_from_slice(tail);
+        completed_parts(&self.audio, marks).into_iter().find_map(|r| {
+            if self.scheduled.contains(&r) || !has_speech(&self.audio[r.clone()])
+                || speech.is_some_and(|map| !map.has_speech(&r)) {
+                return None;
+            }
+            self.scheduled.insert(r.clone());
+            Some(Job::SketchPiece(r.clone(), self.audio[r].to_vec()))
+        })
+    }
+}
+
+fn batch_target(exe: &str) -> bool {
+    ["T3 Code.exe", "T3 Code (Nightly).exe"].iter().any(|name| exe.eq_ignore_ascii_case(name))
+}
+
+// None means no keys were attempted and individual images are still safe.
+fn batch_paste(write: impl FnOnce() -> Option<u32>, send: impl FnOnce(u32) -> bool) -> Option<(u32, bool)> {
+    write().map(|sequence| (sequence, send(sequence)))
+}
+
 impl Controller {
     /// The Sketch shortcut: start a Sketch, or finish the one running.
     pub fn sketch(self: &Arc<Self>) {
-        if self.sketch.lock().is_some() {
-            if self.phase() == Phase::Recording {
-                self.stop();
-            }
+        if self.sketch_running() {
+            self.stop();
             return;
         }
         if !self.stores.settings.read(|s| s.sketch.enabled) || self.phase().is_busy() {
@@ -51,25 +90,34 @@ impl Controller {
 
     /// The Sketch bar's buttons and Ctrl+Z.
     pub fn sketch_action(self: &Arc<Self>, action: &str) {
-        let Some(session) = self.sketch.lock().clone() else { return };
         match action {
-            "pen" => session.toggle_pen(),
-            "undo" => session.undo(),
-            "cancel" => self.cancel(),
-            "finish" if self.phase() == Phase::Recording => self.stop(),
+            "cancel" if self.sketch_running() => self.cancel(),
+            "finish" if self.sketch_running() => self.stop(),
+            "pen" | "undo" => {
+                if let Some(session) = self.active_sketch() {
+                    if action == "pen" { session.toggle_pen() } else { session.undo() }
+                }
+            }
             _ => {}
         }
     }
 
-    pub fn sketch_view(&self) -> Option<crate::sketch::SketchView> {
-        self.sketch.lock().as_ref().map(|s| s.view())
+    // Keep the session locked until we check startup. Otherwise publication
+    // could land between the two checks and swallow a finish or cancel.
+    fn sketch_running(&self) -> bool {
+        let slot = self.session.lock();
+        slot.as_ref().map_or_else(
+            || self.starting.lock().as_ref().is_some_and(|s| s.sketch && !s.cancelled),
+            |s| s.sketch.is_some(),
+        )
     }
 
-    pub(super) fn end_sketch(&self) -> Option<Arc<crate::sketch::Session>> {
-        if let Some(h) = &self.hook {
-            h.set_sketching(false);
-        }
-        self.sketch.lock().take()
+    pub fn sketch_view(&self) -> Option<crate::sketch::SketchView> {
+        self.active_sketch().map(|s| s.view())
+    }
+
+    fn active_sketch(&self) -> Option<Arc<crate::sketch::Session>> {
+        self.session.lock().as_ref()?.sketch.clone()
     }
 
     /// Transcribes the pieces between marks, stitches them with the mark
@@ -83,7 +131,7 @@ impl Controller {
         capture: crate::sketch::Capture,
         settings: &SketchSettings,
         stopped: Instant,
-        mut early: HashMap<Range<usize>, Heard>,
+        mut early: HashMap<Range<usize>, Transcript>,
         mut metrics: Metrics,
     ) {
         if !self.is_current(cfg.generation) {
@@ -159,6 +207,7 @@ impl Controller {
         let encoded = album.attachments(format);
         let failed = failed || (encoded.is_empty() && settings.capture == SketchCapture::Automatic);
         let saved = album.save();
+        let save_failed = !encoded.is_empty() && saved.is_none();
         let m = capture.monitor;
         let folder = saved.as_ref().map(|p| p.to_string_lossy());
         let header = qs::header(seconds, folder.as_deref(), Some((m.width as u32, m.height as u32, m.scale)));
@@ -187,7 +236,7 @@ impl Controller {
         let terminal = cfg.recipe.context == AppContext::Terminal;
         // A GUI composer takes PNG data as an attachment; a terminal agent
         // such as Claude Code takes a pasted image path.
-        let mut pasted = paste::focus(&cfg.target).is_some() && still_current();
+        let mut pasted = still_current() && cfg.target.is_alive() && paste::focus(&cfg.target).is_some();
         // Clicks while sketching move focus around the app; put it back in
         // the field the Sketch started from.
         if let (true, Some(id)) = (pasted, cfg.target.element_id) {
@@ -195,17 +244,49 @@ impl Controller {
                 std::thread::sleep(Duration::from_millis(150));
             }
         }
-        if pasted {
+        let batch = saved.as_ref().filter(|_| {
+            pasted && !terminal && encoded.len() > 1 && batch_target(&cfg.target.exe)
+                && paste::original_window_active(&cfg.target)
+                && std::env::var("QUILL_SKETCH_FILE_PASTE").as_deref() == Ok("1")
+        }).and_then(|folder| {
+            let files: Vec<_> = encoded.iter().map(|shot| folder.join(&shot.name)).collect();
+            batch_paste(
+                || {
+                    if !still_current() || !cfg.target.is_alive() {
+                        return None;
+                    }
+                    paste::set_clipboard_files(&files)
+                },
+                |sequence| {
+                    let ready = || still_current() && paste::original_window_active(&cfg.target) && paste::clipboard_unchanged(sequence);
+                    let sent = ready() && paste::paste(&cfg.target, ready).is_some();
+                    if sent {
+                        std::thread::sleep(Duration::from_millis(800));
+                    }
+                    sent
+                },
+            )
+        });
+        if let Some((sequence, sent)) = batch {
+            if !paste::clipboard_unchanged(sequence) {
+                return self.fail_session(cfg.generation, DictationError::ClipboardFailed);
+            }
+            pasted = sent && paste::original_window_active(&cfg.target);
+        } else if pasted {
             for shot in encoded {
                 if !still_current() {
                     return;
+                }
+                if !cfg.target.is_alive() {
+                    pasted = false;
+                    break;
                 }
                 let written = if terminal {
                     saved.as_ref().is_some_and(|p| paste::set_clipboard_text(&p.join(&shot.name).to_string_lossy()))
                 } else {
                     paste::set_clipboard_image(&shot.png, shot.image.width, shot.image.height, &shot.image.rgba)
                 };
-                if !written || paste::paste(&cfg.target, still_current).is_none() {
+                if !written || paste::paste(&cfg.target, || still_current() && cfg.target.is_alive()).is_none() {
                     pasted = false;
                     break;
                 }
@@ -216,19 +297,27 @@ impl Controller {
         }
         if pasted {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
-            pasted = paste_in_pieces(&cfg.target, &chunks, still_current).is_some();
+            pasted = paste_in_pieces(&cfg.target, &chunks, || still_current() && cfg.target.is_alive(), paste::set_clipboard_text).is_some();
         }
         if !still_current() {
             return;
         }
         // Leave the whole text on the clipboard.
-        paste::set_clipboard_text(&text);
+        let copied = paste::set_clipboard_text(&text);
+        let outcome = match (pasted, copied, save_failed) {
+            (false, false, _) => return self.fail_session(cfg.generation, DictationError::ClipboardFailed),
+            (true, false, _) => "Pasted, clipboard update failed",
+            (true, true, true) => "Pasted, images not saved",
+            (false, true, true) => "Text copied, images not saved",
+            (true, true, false) => "Sketch pasted",
+            (false, true, false) => "Copied only",
+        };
         let release_to_paste = stopped.elapsed();
         let shown = self.outcome(
             Some(cfg.generation),
             DictationView {
                 phase: Phase::Completed,
-                outcome: Some(if pasted { "Sketch pasted" } else { "Copied only" }.into()),
+                outcome: Some(outcome.into()),
                 context: cfg.recipe.context,
                 ..Default::default()
             },
@@ -238,7 +327,7 @@ impl Controller {
         }
         // History and stats get what was said; nothing is learned from a
         // Sketch's field.
-        self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
+        self.record(cfg, &results, &raw, &body, samples, metrics, release_to_paste, false);
         self.shell.state_changed();
     }
 }
@@ -246,6 +335,32 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_paste_only_falls_back_before_keys() {
+        assert!(batch_target("T3 Code (Nightly).exe"));
+        assert!(!batch_target("T3 Code Helper.exe"));
+        assert!(!batch_target("explorer.exe"));
+        assert_eq!(batch_paste(|| None, |_| panic!("unexpected paste")), None);
+        assert_eq!(batch_paste(|| Some(42), |_| false), Some((42, false)));
+        assert_eq!(batch_paste(|| Some(42), |seq| seq == 42), Some((42, true)));
+    }
+
+    #[test]
+    fn early_audio_appends_only_new_samples_and_rechecks_vad() {
+        let mut ahead = SketchAhead::default();
+        let audio = vec![0.2; 12 * SAMPLE_RATE];
+        let marks = [(0, 4 * SAMPLE_RATE)];
+        let first = ahead.tail(&audio[..8 * SAMPLE_RATE]);
+        assert!(ahead.next(&first, &marks, Some(&SpeechMap::default())).is_none());
+        let tail = ahead.tail(&audio);
+        assert_eq!(tail.len(), 4 * SAMPLE_RATE);
+        let Some(Job::SketchPiece(range, piece)) = ahead.next(&tail, &marks, None) else { panic!() };
+        assert_eq!(range, 0..4 * SAMPLE_RATE);
+        assert_eq!(piece, audio[range]);
+        assert!(ahead.next(&[], &marks, None).is_none());
+        assert_eq!(ahead.audio, audio);
+    }
 
     #[test]
     fn sketch_reuses_only_complete_unchanged_ranges() {

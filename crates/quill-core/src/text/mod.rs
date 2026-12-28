@@ -9,6 +9,8 @@ pub mod guard;
 pub mod insertion;
 pub mod lookup;
 pub mod numbers;
+pub mod repair;
+pub mod salvage;
 pub mod sounds;
 pub mod spoken;
 pub mod tokens;
