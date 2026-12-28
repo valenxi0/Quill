@@ -246,8 +246,8 @@ export async function installDevMock() {
         const a = args as { inputDevice: SavedDevice | null; avoidBluetooth: boolean };
         return microphones(a.inputDevice, a.avoidBluetooth);
       }
-      case "get_state": return state;
-      case "get_insights": return insights;
+      case "get_state": return { ...state };
+      case "get_insights": return { ...insights };
       case "get_known_apps": return insights.apps;
       case "get_history": {
         const { query = "", limit = 20 } = (args ?? {}) as { query?: string; limit?: number };
@@ -276,8 +276,11 @@ export async function installDevMock() {
       case "redo_history": return { text: "Could we move the meeting to Thursday afternoon?", cleanupNote: "Kept some of your words: cleanup dropped a \"not\"." };
       case "clear_history":
         history.length = 0;
-        return emit("state-changed", null);
+        state.historyCount = 0;
+        return emit("history-changed", null).then(() => emit("state-changed", null));
       case "reset_insights":
+        state.hasDictated = false;
+        state.dictionaryHits = {};
         Object.assign(insights, {
           isEmpty: true, weekWords: 0, weekSavedSeconds: 0, wpm: 0, monthSavedSeconds: 0,
           totalWords: 0, since: null, apps: [], currentStreak: 0, longestStreak: 0,
