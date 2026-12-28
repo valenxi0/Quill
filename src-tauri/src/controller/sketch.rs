@@ -34,6 +34,15 @@ pub(super) fn completed_parts(samples: &[f32], marks: &[(usize, usize)]) -> Vec<
         .collect()
 }
 
+fn batch_target(exe: &str) -> bool {
+    ["T3 Code.exe", "T3 Code (Nightly).exe"].iter().any(|name| exe.eq_ignore_ascii_case(name))
+}
+
+// None means no keys were attempted and individual images are still safe.
+fn batch_paste(write: impl FnOnce() -> Option<u32>, send: impl FnOnce(u32) -> bool) -> Option<(u32, bool)> {
+    write().map(|sequence| (sequence, send(sequence)))
+}
+
 impl Controller {
     /// The Sketch shortcut: start a Sketch, or finish the one running.
     pub fn sketch(self: &Arc<Self>) {
@@ -195,7 +204,7 @@ impl Controller {
         let terminal = cfg.recipe.context == AppContext::Terminal;
         // A GUI composer takes PNG data as an attachment; a terminal agent
         // such as Claude Code takes a pasted image path.
-        let mut pasted = paste::focus(&cfg.target).is_some() && still_current();
+        let mut pasted = still_current() && cfg.target.is_alive() && paste::focus(&cfg.target).is_some();
         // Clicks while sketching move focus around the app; put it back in
         // the field the Sketch started from.
         if let (true, Some(id)) = (pasted, cfg.target.element_id) {
@@ -203,17 +212,49 @@ impl Controller {
                 std::thread::sleep(Duration::from_millis(150));
             }
         }
-        if pasted {
+        let batch = saved.as_ref().filter(|_| {
+            pasted && !terminal && encoded.len() > 1 && batch_target(&cfg.target.exe)
+                && paste::original_window_active(&cfg.target)
+                && std::env::var("QUILL_SKETCH_FILE_PASTE").as_deref() == Ok("1")
+        }).and_then(|folder| {
+            let files: Vec<_> = encoded.iter().map(|shot| folder.join(&shot.name)).collect();
+            batch_paste(
+                || {
+                    if !still_current() || !cfg.target.is_alive() {
+                        return None;
+                    }
+                    paste::set_clipboard_files(&files)
+                },
+                |sequence| {
+                    let ready = || still_current() && paste::original_window_active(&cfg.target) && paste::clipboard_unchanged(sequence);
+                    let sent = ready() && paste::paste(&cfg.target, ready).is_some();
+                    if sent {
+                        std::thread::sleep(Duration::from_millis(800));
+                    }
+                    sent
+                },
+            )
+        });
+        if let Some((sequence, sent)) = batch {
+            if !paste::clipboard_unchanged(sequence) {
+                return self.fail_session(cfg.generation, DictationError::ClipboardFailed);
+            }
+            pasted = sent && paste::original_window_active(&cfg.target);
+        } else if pasted {
             for shot in encoded {
                 if !still_current() {
                     return;
+                }
+                if !cfg.target.is_alive() {
+                    pasted = false;
+                    break;
                 }
                 let written = if terminal {
                     saved.as_ref().is_some_and(|p| paste::set_clipboard_text(&p.join(&shot.name).to_string_lossy()))
                 } else {
                     paste::set_clipboard_image(&shot.png, shot.image.width, shot.image.height, &shot.image.rgba)
                 };
-                if !written || paste::paste(&cfg.target, still_current).is_none() {
+                if !written || paste::paste(&cfg.target, || still_current() && cfg.target.is_alive()).is_none() {
                     pasted = false;
                     break;
                 }
@@ -224,7 +265,7 @@ impl Controller {
         }
         if pasted {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
-            pasted = paste_in_pieces(&cfg.target, &chunks, still_current).is_some();
+            pasted = paste_in_pieces(&cfg.target, &chunks, || still_current() && cfg.target.is_alive()).is_some();
         }
         if !still_current() {
             return;
@@ -254,6 +295,16 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_paste_only_falls_back_before_keys() {
+        assert!(batch_target("T3 Code (Nightly).exe"));
+        assert!(!batch_target("T3 Code Helper.exe"));
+        assert!(!batch_target("explorer.exe"));
+        assert_eq!(batch_paste(|| None, |_| panic!("unexpected paste")), None);
+        assert_eq!(batch_paste(|| Some(42), |_| false), Some((42, false)));
+        assert_eq!(batch_paste(|| Some(42), |seq| seq == 42), Some((42, true)));
+    }
 
     #[test]
     fn sketch_reuses_only_complete_unchanged_ranges() {

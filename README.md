@@ -60,3 +60,8 @@ Quill is [MIT licensed](LICENSE). Bundled runtimes and downloaded models have th
 If Windows 11 says **"Smart App Control blocked an app"** when installing or opening Quill, you can turn it off under **Windows Security > App & browser control > Smart App Control settings > Off**, then retry. This disables that protection for all apps. Updated Windows versions let you turn it back on; older versions may require a Windows reset or reinstall. See [Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
 
 For other installation, microphone, or shortcut issues, see the [setup guide](docs/SETUP-GUIDE.md#troubleshooting).
+
+
+### Experimental Sketch delivery
+
+Launch Quill with `QUILL_SKETCH_FILE_PASTE=1` to try sending multiple saved images as one file list to T3 Code or T3 Code (Nightly) on Windows. This is off by default. A failed file-list write falls back to individual images. Once a paste is attempted Quill cannot confirm attachment receipt, so check the composer before sending. The screenshot folder remains available for recovery.
