@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.2] - 2026-12-27
+
+### Added
+
+- In Settings under Dictation, choose which screens Sketch captures. Keep just the screens you mark, include clicks, or let Quill pick up screen changes automatically.
+- Paste one numbered overview, individual screenshots, or screenshots with close-ups. The overview keeps the separate files on your PC.
+- Keep Sketch screenshots for an hour, a day, or a week. The default is still one day. Changing this also affects existing Sketch folders.
+
+### Changed
+
+- Sketch starts transcribing completed stretches of speech while you record. It reuses them when the final marks still match.
+- Drawing sends only new points to the ink window. Sketch skips similar screenshots, gives marked screens priority and shows when you reach the screen limit.
+
+### Fixed
+
+- Cancelling while Sketch starts now releases the recording and drawing controls. Opening Sketch for the first time no longer races the toolbar.
+- Quill reports incomplete clipboard writes and restores your previous copy more reliably when you cancel a long terminal paste.
+- A failed model replacement now attempts to restore the installed model.
+- Releasing a shortcut while Quill is disabled no longer swallows the next press. Sketch also reserves Ctrl+Z for Undo.
+- Removing the last app-specific vocabulary entry brings the remaining words back into view.
+
 ## [0.4.1] - 2026-12-27
 
 ### Added
