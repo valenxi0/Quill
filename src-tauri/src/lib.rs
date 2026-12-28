@@ -59,9 +59,16 @@ pub fn run() {
             let handle = tauri_app.handle().clone();
             platform::system::raise_priority();
             platform::other_audio::restore_pending();
-            sketch_store::purge();
 
             let stores = Arc::new(Stores::open());
+            let cleanup = Arc::downgrade(&stores);
+            std::thread::spawn(move || {
+                while let Some(stores) = cleanup.upgrade() {
+                    sketch_store::purge(stores.settings.read(|s| s.sketch.retention));
+                    drop(stores);
+                    std::thread::sleep(Duration::from_secs(5 * 60));
+                }
+            });
             if first_run {
                 // Persist defaults so the file exists from the first launch.
                 stores.settings.update(|_| ());

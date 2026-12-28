@@ -233,7 +233,7 @@ impl Controller {
 
         if let Some(monitor) = sketch {
             let s = &settings.sketch;
-            match crate::sketch::Session::start(self.shell.clone(), monitor, s.draw_key, s.hotkey.display(), clock) {
+            match crate::sketch::Session::start(self.shell.clone(), monitor, s.clone(), clock) {
                 Ok(session) => {
                     *self.sketch.lock() = Some(session);
                     if let Some(h) = &self.hook {
@@ -273,6 +273,7 @@ impl Controller {
                 s.vad = vad;
             }
             let mut last_segment_check = Instant::now();
+            let mut scheduled = std::collections::HashSet::new();
             loop {
                 std::thread::sleep(Duration::from_millis(83));
                 if !me.is_current(generation) || me.phase() != Phase::Recording {
@@ -289,6 +290,25 @@ impl Controller {
                         let fed = vad.fed();
                         let new = rec.with_samples(|samples| samples[fed.min(samples.len())..].to_vec());
                         vad.accept(&new);
+                    }
+                    if s.sketch && last_segment_check.elapsed() >= Duration::from_secs(1) {
+                        last_segment_check = Instant::now();
+                        let current = me.sketch.lock().clone();
+                        if let Some(sketch) = current {
+                            let marks = sketch.provisional_marks();
+                            let next = rec.with_samples(|samples| {
+                                super::sketch::completed_parts(samples, &marks).into_iter().find_map(|r| {
+                                    if !scheduled.insert(r.clone()) || !has_speech(&samples[r.clone()])
+                                        || s.vad.as_ref().is_some_and(|v| !v.map.has_speech(&r)) {
+                                        return None;
+                                    }
+                                    Some(Job::SketchPiece(r.clone(), samples[r].to_vec()))
+                                })
+                            });
+                            if let Some(job) = next {
+                                let _ = s.worker.send(job);
+                            }
+                        }
                     }
                     if !s.sketch && last_segment_check.elapsed() >= Duration::from_secs(1) {
                         last_segment_check = Instant::now();
@@ -324,9 +344,10 @@ impl Controller {
             let Some(session) = self.end_sketch() else {
                 return self.fail_session(s.generation, DictationError::Cancelled);
             };
+            let fallback = session.freeze();
             let speech = s.vad.as_mut().map(|v| v.finish(&samples).clone());
             self.advance(s.generation, Phase::Recording, Phase::Transcribing);
-            let _ = s.worker.send(Job::Sketch { samples, speech, session, stopped });
+            let _ = s.worker.send(Job::Sketch { samples, speech, session, fallback, stopped });
             return;
         }
         if !has_speech(&samples) {

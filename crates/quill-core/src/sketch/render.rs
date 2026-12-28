@@ -3,7 +3,7 @@
 
 use ab_glyph::{point, Font, FontVec, OutlinedGlyph, PxScale, ScaleFont};
 use tiny_skia::{
-    Color, FillRule, FilterQuality, IntSize, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Rect,
+    Color, FillRule, FilterQuality, PixmapRef, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Rect,
     Stroke as Pen, Transform,
 };
 
@@ -35,10 +35,10 @@ impl Renderer {
         let width = ((source.width as f32 * fit).round() as u32).max(1);
         let height = ((source.height as f32 * fit).round() as u32).max(1);
         let mut map = if width == source.width && height == source.height {
-            source_map
+            source_map.to_owned()
         } else {
             let Some(mut map) = Pixmap::new(width, height) else { return (*source.as_ref()).clone() };
-            draw_scaled(&mut map, &source_map, 0.0, 0.0, width as f32 / source.width as f32, height as f32 / source.height as f32);
+            draw_scaled(&mut map, source_map, 0.0, 0.0, width as f32 / source.width as f32, height as f32 / source.height as f32);
             map
         };
 
@@ -159,7 +159,7 @@ impl Renderer {
                 let x = GUTTER + column as u32 * (cell_width + GUTTER);
                 let sx = cell_width as f32 / image.width as f32;
                 let sy = cells[index] as f32 / image.height as f32;
-                draw_scaled(&mut sheet, &source, x as f32, top as f32, sx, sy);
+                draw_scaled(&mut sheet, source, x as f32, top as f32, sx, sy);
             }
             top += row_height + GUTTER;
         }
@@ -288,14 +288,14 @@ fn fill_circle(map: &mut Pixmap, cx: f32, cy: f32, radius: f32, paint: &Paint) {
     }
 }
 
-fn draw_scaled(target: &mut Pixmap, source: &Pixmap, x: f32, y: f32, sx: f32, sy: f32) {
+fn draw_scaled(target: &mut Pixmap, source: PixmapRef<'_>, x: f32, y: f32, sx: f32, sy: f32) {
     let quality = PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() };
-    target.draw_pixmap(0, 0, source.as_ref(), &quality, Transform::from_row(sx, 0.0, 0.0, sy, x, y), None);
+    target.draw_pixmap(0, 0, source, &quality, Transform::from_row(sx, 0.0, 0.0, sy, x, y), None);
 }
 
 /// Opaque images are the same premultiplied or not.
-fn to_pixmap(image: &Image) -> Option<Pixmap> {
-    Pixmap::from_vec(image.rgba.clone(), IntSize::from_wh(image.width, image.height)?)
+fn to_pixmap(image: &Image) -> Option<PixmapRef<'_>> {
+    PixmapRef::from_bytes(&image.rgba, image.width, image.height)
 }
 
 fn from_pixmap(map: Pixmap) -> Image {
@@ -310,6 +310,7 @@ pub fn encode_png(image: &Image) -> Vec<u8> {
     let mut encoder = png::Encoder::new(&mut data, image.width, image.height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
     if let Ok(mut writer) = encoder.write_header() {
         let _ = writer.write_image_data(&rgb);
     }

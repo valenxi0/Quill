@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -5,6 +7,8 @@ use quill_core::context::AppContext;
 use quill_core::errors::DictationError;
 use quill_core::pipeline::SegmentResult;
 use quill_core::segments::split;
+use quill_core::settings::{SketchCapture, SketchSettings};
+use quill_core::sketch::{self as qs, FrameLine, MomentKind};
 use quill_core::state::Phase;
 use quill_core::text::finish::join;
 use quill_core::speech::{has_speech, SpeechMap, SAMPLE_RATE};
@@ -13,7 +17,21 @@ use quill_core::text::spoken::paste_chunks;
 use crate::platform::{paste, uia};
 
 use super::deliver::paste_in_pieces;
-use super::{Controller, DictationView, Metrics, SessionConfig};
+use super::{Controller, DictationView, Heard, Metrics, SessionConfig};
+
+fn parts(samples: &[f32], range: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+    let start = range.start;
+    split(&samples[range], 20.0).into_iter().map(move |r| start + r.start..start + r.end)
+}
+
+/// Leave a margin for the pause search and never decode the growing tail.
+pub(super) fn completed_parts(samples: &[f32], marks: &[(usize, usize)]) -> Vec<Range<usize>> {
+    let cuts = qs::cuts(marks, samples);
+    qs::pieces(samples.len(), &cuts).into_iter()
+        .flat_map(|r| parts(samples, r))
+        .filter(|r| r.end + SAMPLE_RATE <= samples.len())
+        .collect()
+}
 
 impl Controller {
     /// The Sketch shortcut: start a Sketch, or finish the one running.
@@ -62,22 +80,40 @@ impl Controller {
         cfg: &SessionConfig,
         samples: &[f32],
         speech: Option<&SpeechMap>,
-        session: &crate::sketch::Session,
+        capture: crate::sketch::Capture,
+        settings: &SketchSettings,
         stopped: Instant,
+        mut early: HashMap<Range<usize>, Heard>,
+        mut metrics: Metrics,
     ) {
-        use quill_core::sketch::{self as qs, render::Renderer, FrameLine, MomentKind};
-        let capture = session.finish();
         if !self.is_current(cfg.generation) {
             return;
         }
         let seconds = samples.len() as f64 / SAMPLE_RATE as f64;
-        let mut metrics = Metrics { audio_seconds: seconds, sketch: true, ..Default::default() };
+        metrics.audio_seconds = seconds;
+        metrics.sketch = true;
         // Marks, clicks and settled screen changes, cut down to the
         // screenshots worth sending.
         let moments = qs::pick(capture.moments, seconds);
         let anchors = qs::anchors(&moments);
         let marks: Vec<(usize, usize)> = anchors.iter().enumerate().map(|(i, a)| (i, a.sample)).collect();
         let cuts = qs::cuts(&marks, samples);
+        let rate = SAMPLE_RATE as f64;
+        // A single screenshot of an untouched screen needs no list.
+        let listed = moments.len() > 1 || moments.iter().any(|m| m.kind != MomentKind::Start);
+        let frames: Vec<FrameLine> = if listed {
+            moments
+                .iter()
+                .map(|m| FrameLine { time: m.sample as f64 / rate, tag: m.tag(), place: m.place.description() })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let marked = moments.iter().any(|m| !m.strokes.is_empty());
+        let format = settings.paste;
+        // Rendering and encoding can overlap the remaining speech. Only the
+        // delivery worker may write files, after checking cancellation.
+        let render = std::thread::spawn(move || crate::sketch_store::Album::render(moments, listed, format));
         let mut results: Vec<SegmentResult> = Vec::new();
         let mut texts: Vec<String> = Vec::new();
         for range in qs::pieces(samples.len(), &cuts) {
@@ -90,8 +126,12 @@ impl Controller {
             // Long stretches between marks are recognized in pause-aware
             // parts, then cleaned together.
             let mut heard = Vec::new();
-            for part in split(piece, 20.0) {
-                match self.recognize(cfg, &piece[part], &mut metrics) {
+            for part in parts(samples, range) {
+                if let Some(h) = early.remove(&part) {
+                    heard.push(h);
+                    continue;
+                }
+                match self.recognize(cfg, &samples[part], &mut metrics) {
                     Ok(h) => heard.push(h),
                     Err(e) => return self.fail_session(cfg.generation, e),
                 }
@@ -105,51 +145,30 @@ impl Controller {
         }
         let raw = join(&results.iter().map(|r| r.raw.clone()).collect::<Vec<_>>());
         let spoke = !raw.trim().is_empty();
-        if !spoke && moments.iter().all(|m| m.strokes.is_empty()) {
+        if !spoke && !marked {
             return self.fail_session(cfg.generation, DictationError::NoSpeech);
         }
-        let rate = SAMPLE_RATE as f64;
-        // A single screenshot of an untouched screen needs no list.
-        let listed = moments.len() > 1 || moments.iter().any(|m| m.kind != MomentKind::Start);
-        let frames: Vec<FrameLine> = if listed {
-            moments
-                .iter()
-                .map(|m| FrameLine { time: m.sample as f64 / rate, tag: m.tag(), place: m.place.description() })
-                .collect()
-        } else {
-            Vec::new()
-        };
         let body = qs::compose(&texts, &cuts, &anchors, &frames);
 
-        // Every screenshot full size, each marked one followed by a crop
-        // around its ink; the sheet of all of them is saved as well.
-        let renderer = Renderer::new(std::fs::read(r"C:\Windows\Fonts\segoeuib.ttf").ok());
-        let mut images: Vec<(String, qs::Image)> = Vec::new();
-        let mut rendered = Vec::new();
-        for (i, m) in moments.iter().enumerate() {
-            let badge = listed.then(|| format!("#{}  {}", i + 1, qs::clock(m.sample as f64 / rate)));
-            let frame = renderer.render(m, badge.as_deref());
-            images.push((format!("frame-{}.png", i + 1), frame.clone()));
-            let ink: Vec<qs::Point> = m.strokes.iter().flat_map(|s| s.points.iter().copied()).collect();
-            if !ink.is_empty() {
-                if let Some(crop) = renderer.crop(&frame, &ink, m.image.width) {
-                    images.push((format!("frame-{}-zoom.png", i + 1), crop));
-                }
-            }
-            rendered.push(frame);
+        let rendered = render.join();
+        if !self.is_current(cfg.generation) {
+            return;
         }
-        let encoded: Vec<crate::sketch_store::Shot> = images
-            .into_iter()
-            .map(|(name, image)| {
-                let png = qs::render::encode_png(&image);
-                crate::sketch_store::Shot { name, image, png }
-            })
-            .collect();
-        let saved = crate::sketch_store::save(renderer.contact_sheet(&rendered).as_ref(), &encoded);
+        let failed = rendered.is_err() || capture.missing_marks;
+        let album = rendered.unwrap_or_default();
+        let encoded = album.attachments(format);
+        let failed = failed || (encoded.is_empty() && settings.capture == SketchCapture::Automatic);
+        let saved = album.save();
         let m = capture.monitor;
-        let folder = saved.as_ref().map(|s| s.folder.to_string_lossy().to_string());
+        let folder = saved.as_ref().map(|p| p.to_string_lossy());
         let header = qs::header(seconds, folder.as_deref(), Some((m.width as u32, m.height as u32, m.scale)));
-        let text = if listed { format!("{header}\n{}\n{body}", qs::PREAMBLE) } else { format!("{header}\n{body}") };
+        let text = if encoded.is_empty() {
+            body.clone()
+        } else if listed {
+            format!("{header}\n{}\n{body}", qs::preamble(format))
+        } else {
+            format!("{header}\n{body}")
+        };
         if !self.is_current(cfg.generation) {
             return;
         }
@@ -160,13 +179,15 @@ impl Controller {
         if !paste::set_clipboard_text(&text) {
             return self.fail_session(cfg.generation, DictationError::ClipboardFailed);
         }
+        if failed {
+            return self.fail_session(cfg.generation, DictationError::ScreenCaptureFailed);
+        }
         metrics.stop_to_clipboard_ms = stopped.elapsed().as_millis() as u64;
         let still_current = || self.is_current(cfg.generation);
         let terminal = cfg.recipe.context == AppContext::Terminal;
-        let paths = saved.as_ref().map(|s| s.images.clone()).unwrap_or_default();
         // A GUI composer takes PNG data as an attachment; a terminal agent
         // such as Claude Code takes a pasted image path.
-        let mut pasted = !encoded.is_empty() && paste::focus(&cfg.target).is_some() && still_current();
+        let mut pasted = paste::focus(&cfg.target).is_some() && still_current();
         // Clicks while sketching move focus around the app; put it back in
         // the field the Sketch started from.
         if let (true, Some(id)) = (pasted, cfg.target.element_id) {
@@ -175,9 +196,12 @@ impl Controller {
             }
         }
         if pasted {
-            for (i, shot) in encoded.iter().enumerate() {
+            for shot in encoded {
+                if !still_current() {
+                    return;
+                }
                 let written = if terminal {
-                    paths.get(i).is_some_and(|p| paste::set_clipboard_text(&p.to_string_lossy()))
+                    saved.as_ref().is_some_and(|p| paste::set_clipboard_text(&p.join(&shot.name).to_string_lossy()))
                 } else {
                     paste::set_clipboard_image(&shot.png, shot.image.width, shot.image.height, &shot.image.rgba)
                 };
@@ -194,13 +218,12 @@ impl Controller {
             let chunks = if terminal && cfg.splits_terminal_pastes { paste_chunks(&text) } else { vec![text.clone()] };
             pasted = paste_in_pieces(&cfg.target, &chunks, still_current).is_some();
         }
+        if !still_current() {
+            return;
+        }
         // Leave the whole text on the clipboard.
         paste::set_clipboard_text(&text);
         let release_to_paste = stopped.elapsed();
-        if encoded.is_empty() {
-            self.fail_session(cfg.generation, DictationError::ScreenCaptureFailed);
-            return;
-        }
         let shown = self.outcome(
             Some(cfg.generation),
             DictationView {
@@ -217,5 +240,23 @@ impl Controller {
         // Sketch's field.
         self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
         self.shell.state_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sketch_reuses_only_complete_unchanged_ranges() {
+        let s = SAMPLE_RATE;
+        let audio = vec![0.2; 25 * s];
+        let before = completed_parts(&audio[..10 * s], &[(0, 4 * s), (1, 8 * s)]);
+        assert_eq!(before, [0..4 * s, 4 * s..8 * s]);
+        let after = completed_parts(&audio[..12 * s], &[(0, 4 * s), (1, 9 * s)]);
+        assert_eq!(after, [0..4 * s, 4 * s..9 * s]);
+        assert!(before.contains(&after[0]) && !before.contains(&after[1]));
+        assert!(completed_parts(&audio[..10 * s], &[]).is_empty());
+        assert_eq!(completed_parts(&audio, &[]), [0..20 * s]);
     }
 }

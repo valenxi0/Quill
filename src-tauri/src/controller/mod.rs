@@ -104,8 +104,15 @@ struct Heard {
 
 enum Job {
     Segment(Vec<f32>),
+    SketchPiece(std::ops::Range<usize>, Vec<f32>),
     Finish { stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
-    Sketch { samples: Vec<f32>, speech: Option<SpeechMap>, session: Arc<crate::sketch::Session>, stopped: Instant },
+    Sketch {
+        samples: Vec<f32>,
+        speech: Option<SpeechMap>,
+        session: Arc<crate::sketch::Session>,
+        fallback: Option<Arc<quill_core::sketch::Image>>,
+        stopped: Instant,
+    },
 }
 
 struct SessionConfig {

@@ -215,10 +215,12 @@ pub fn front_place() -> Place {
     place_of(unsafe { GetForegroundWindow() }).unwrap_or_default()
 }
 
-/// The app, window and element under a screen point (physical pixels).
-pub fn place_at(x: i32, y: i32) -> Place {
+/// Marked screens need the window title, but no UI Automation element lookup.
+pub fn window_at(x: i32, y: i32) -> Place {
     let hwnd = unsafe { WindowFromPoint(POINT { x, y }) };
-    let Some(mut place) = place_of(hwnd) else { return front_place() };
-    place.element = uia::run(150, move |u| u.describe_at(x, y)).flatten();
-    place
+    place_of(hwnd).unwrap_or_else(front_place)
+}
+
+pub fn element_at(x: i32, y: i32) -> Option<String> {
+    uia::run(150, move |u| u.describe_at(x, y)).flatten()
 }

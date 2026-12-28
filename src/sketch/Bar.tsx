@@ -37,7 +37,7 @@ export default function Bar() {
 
   if (!view) return null;
   const marks = view.marks === 0 ? "" : ` · ${view.marks} mark${view.marks === 1 ? "" : "s"}`;
-  const hint = view.penOn ? "Drag to draw" : `Hold ${view.drawKey} and move to draw${marks}`;
+  const hint = view.frameLimit ? `Limit of ${view.frameLimit} screens reached. Finish to continue.` : view.penOn ? "Drag to draw" : `Hold ${view.drawKey} and move to draw${marks}`;
 
   return (
     <div className="flex h-screen items-center p-[2px] opacity-55 transition-opacity duration-300 hover:opacity-100 hover:duration-150">
@@ -64,7 +64,7 @@ export default function Bar() {
           <PencilSimple size={14} weight="bold" />
           Draw
         </button>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-white/60">{hint}</span>
+        <span title={hint} className={view.frameLimit ? "min-w-0 flex-1 text-[12px] leading-tight text-amber-200" : "min-w-0 flex-1 truncate text-[12px] text-white/60"}>{hint}</span>
         <button
           onClick={() => api.sketchAction("undo")}
           disabled={view.marks === 0}

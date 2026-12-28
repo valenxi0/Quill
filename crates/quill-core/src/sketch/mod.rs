@@ -251,6 +251,10 @@ pub fn budget(seconds: f64) -> usize {
 /// Below this share of changed cells, two screenshots are the same.
 const SAME_SCREEN_SHARE: f32 = 0.03;
 
+pub fn same_screen(a: &Image, b: &Image) -> bool {
+    share_changed(&grid(a), &grid(b), CHANGED_BY) < SAME_SCREEN_SHARE
+}
+
 /// Every mark, then clicks, then settled changes, within the budget. A
 /// screenshot that looks like its neighbour is dropped unless both carry
 /// marks.
@@ -261,7 +265,7 @@ pub fn pick(moments: Vec<Moment>, seconds: f64) -> Vec<Moment> {
 
     let mut index = 1;
     while index < kept.len() {
-        let same = share_changed(&grids[index - 1], &grids[index], 0.06) < SAME_SCREEN_SHARE;
+        let same = share_changed(&grids[index - 1], &grids[index], CHANGED_BY) < SAME_SCREEN_SHARE;
         if same && (kept[index - 1].kind != MomentKind::Marks || kept[index].kind != MomentKind::Marks) {
             let drop = if kept[index - 1].kind >= kept[index].kind { index } else { index - 1 };
             kept.remove(drop);
@@ -438,7 +442,15 @@ pub fn header(duration: f64, folder: Option<&str>, display: Option<(u32, u32, f3
 }
 
 /// Read first by an agent that has no idea what a Sketch is.
-pub const PREAMBLE: &str = "Screen markup from Quill Sketch. The screenshots are attached in order, numbered like the lines below, and zoomed crops follow each marked one. Each line is what I said while that screenshot was on screen; red ink is mine.";
+pub fn preamble(format: crate::settings::SketchPaste) -> String {
+    use crate::settings::SketchPaste;
+    let layout = match format {
+        SketchPaste::Overview => "The overview shows the numbered screenshots together.",
+        SketchPaste::Frames => "The screenshots are attached in order.",
+        SketchPaste::Zooms => "The screenshots are attached in order. A close-up may follow a marked screenshot.",
+    };
+    format!("Screen markup from Quill Sketch. {layout} Each line describes the matching numbered screenshot. Red ink is mine.")
+}
 
 /// "0:09", "1:05".
 pub fn clock(seconds: f64) -> String {

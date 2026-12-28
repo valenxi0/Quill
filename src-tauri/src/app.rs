@@ -268,6 +268,10 @@ impl Quill {
     pub fn apply_settings(&self, app: &AppHandle, next: Settings) {
         let prev = self.stores.settings.get();
         self.stores.settings.update(|s| *s = next.clone());
+        if !next.sketch.enabled && self.capture_slot() == Some(ShortcutSlot::Sketch) {
+            *self.capture_error.lock() = None;
+            end_capture(self);
+        }
         let (p, n) = (&prev.voice_dictation, &next.voice_dictation);
         if let Some(hook) = &self.hook {
             if p.hotkey != n.hotkey {

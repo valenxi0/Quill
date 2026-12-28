@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   Bluetooth,
+  Camera,
+  Clock,
+  Images,
   GameController,
   Hand,
   HandTap,
@@ -17,6 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import { api, type ActivationMode, type DrawKey, type Microphones, type OtherAudio, type SketchSettings } from "../lib/api";
 import type { Ctx } from "./App";
+import { Confirm } from "./General";
 import { PILL_STYLES, PillPicker } from "./PillPicker";
 import { Group, More, toggle, type Setting } from "./setting";
 import { CAPTURE_HINT, ShortcutKeys, shortcutState } from "./ShortcutKeys";
@@ -223,12 +227,84 @@ const drawKey: Setting = {
   ),
 };
 
+const captureOptions = [
+  { value: "marks", label: "Marks only", detail: "Only screens you draw on. Without marks, Quill pastes just your words." },
+  { value: "clicks", label: "Marks and clicks", detail: "Include screens you click on as well as those you mark." },
+  { value: "automatic", label: "Automatic", detail: "Include marks, clicks, the starting screen and changes that settle." },
+] as const;
+
+const pasteOptions = [
+  { value: "overview", label: "Overview", detail: "Paste one numbered sheet. Quill also saves the separate images." },
+  { value: "frames", label: "Individual screenshots", detail: "Paste each selected screenshot without extra close-ups." },
+  { value: "zooms", label: "Screenshots with zooms", detail: "Add a close-up after each marked screenshot when it helps." },
+] as const;
+
+const retentionOptions = [
+  { value: "hour", label: "1 hour" },
+  { value: "day", label: "24 hours" },
+  { value: "week", label: "7 days" },
+] as const;
+
+function sketchPicker<K extends "capture" | "paste">(
+  key: K, label: string, icon: typeof Camera, words: string,
+  options: readonly { value: SketchSettings[K]; label: string; detail?: string }[],
+): Setting {
+  return {
+    label, words: "sketch " + words + " " + options.map((o) => o.label).join(" "), depends: whileSketching,
+    Row: ({ ctx }) => {
+      const value = ctx.state.settings.sketch[key];
+      const detail = options.find((o) => o.value === value)?.detail;
+      return (
+        <Row icon={icon} label={label} detail={detail}>
+          <Picker label={label} value={value} options={options} onChange={(v) => saveSketch(ctx, { [key]: v })} />
+        </Row>
+      );
+    },
+  };
+}
+
+const capture = sketchPicker("capture", "Capture", Camera, "screen changes", captureOptions);
+const paste = sketchPicker("paste", "Paste format", Images, "attachments sheet crops", pasteOptions);
+const retention: Setting = {
+  label: "Keep screenshots",
+  words: "sketch storage retention delete privacy hour day week",
+  depends: whileSketching,
+  Row: ({ ctx, label }) => {
+    const now = ctx.state.settings.sketch.retention;
+    const [shorter, setShorter] = useState<SketchSettings["retention"] | null>(null);
+    const rank = (value: SketchSettings["retention"]) => retentionOptions.findIndex((o) => o.value === value);
+    const pick = (retention: SketchSettings["retention"]) => {
+      if (rank(retention) < rank(now)) setShorter(retention);
+      else saveSketch(ctx, { retention });
+    };
+    return (
+      <>
+        <Row icon={Clock} label={label} detail="Applies to existing and future Sketch folders on this PC.">
+          <Picker label={label} value={now} options={retentionOptions} onChange={pick} />
+        </Row>
+        {shorter && (
+          <Confirm
+            title={`Keep screenshots for ${retentionOptions[rank(shorter)]!.label}?`}
+            action="Shorten retention"
+            onClose={() => setShorter(null)}
+            onConfirm={() => saveSketch(ctx, { retention: shorter })}
+          >
+            Quill will delete older Sketch folders at the next cleanup. Links to those images will stop working.
+          </Confirm>
+        )}
+      </>
+    );
+  },
+};
+
 const sketchHelp: Setting = {
   label: "How Sketch works",
   words: "help guide scrawl",
   depends: whileSketching,
   Row: ({ ctx, label }) => {
     const [open, setOpen] = useState(false);
+    const settings = ctx.state.settings.sketch;
+    const keep = retentionOptions.find((o) => o.value === settings.retention)?.label;
     const keys = <b className="font-medium text-text">{ctx.state.sketchHotkeyDisplay}</b>;
     const draw = <b className="font-medium text-text">{DRAW_KEYS.find((d) => d.value === ctx.state.settings.sketch.drawKey)?.label}</b>;
     return (
@@ -240,15 +316,12 @@ const sketchHelp: Setting = {
           <Sheet title={label} width={520} onClose={() => setOpen(false)} footer={<Button onClick={() => setOpen(false)}>Done</Button>}>
             <ol className="flex list-decimal flex-col gap-2 pl-5 text-text-2">
               <li>Press {keys} in the app you want to paste into. A red glow marks the screen being recorded.</li>
-              <li>Hold {draw} and move to draw, or turn on Draw in the bar and drag. Ctrl+Z undoes the last mark, and your clicks still reach your apps.</li>
-              <li>Click around and talk as you go. Quill keeps a screenshot for every group of marks, every click, and every screen that changes and settles.</li>
-              <li>
-                Press {keys} again, or Finish. Quill pastes the screenshots, then a line for each with what you said. In a terminal it pastes their paths
-                instead, which Claude Code turns into images. Esc twice cancels.
-              </li>
+              <li>Hold {draw} and move to draw. Clicks pass through to your apps. Turn on Draw to use drags instead, then turn it off to click through again. Ctrl+Z undoes the last mark.</li>
+              <li>{captureOptions.find((o) => o.value === settings.capture)?.detail} Quill skips similar screens and prioritizes marks. When the bar shows the screen limit, finish and start another Sketch.</li>
+              <li>Press {keys} again or choose Finish. {pasteOptions.find((o) => o.value === settings.paste)?.detail} Terminals receive file paths. Your words follow the images. Press Esc twice to cancel.</li>
             </ol>
             <p className="mt-3 text-[13px] text-text-2">
-              Screenshots stay in your Quill folder for a day, so you can open them again from the pasted text. The idea and the way you draw come from
+              Quill keeps saved screenshots for {keep}. Cleanup runs while Quill is open and on launch. The idea and the way you draw come from
               Scrawl by Kit Langton (MIT).
             </p>
           </Sheet>
@@ -289,7 +362,7 @@ const avoidBluetooth = toggle("avoidBluetoothMic", Bluetooth, "Avoid Bluetooth h
 const gpuFirst = toggle("gpuFirst", GameController, "Go ahead of games on the GPU", { detail: "Cleans up faster while you play. Can freeze a recording or stream.", words: "graphics card priority speed gaming obs minecraft lag" });
 
 const start = [shortcut, activation, microphone, language, otherAudio, volume, muteKey];
-const sketching = [sketch, sketchShortcut, drawKey, sketchHelp];
+const sketching = [sketch, sketchShortcut, drawKey, capture, paste, retention, sketchHelp];
 const more = [speechModel, rawShortcut, livePreview, gpuFirst, avoidBluetooth];
 export const DICTATION = [...start, pill, ...sketching, ...more];
 
