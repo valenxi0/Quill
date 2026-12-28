@@ -66,20 +66,29 @@ pub fn join(pieces: &[String]) -> String {
 pub fn join_seams(pieces: &[String]) -> String {
     let mut out: Vec<String> = Vec::new();
     for piece in pieces {
-        let mut text = piece.trim().to_string();
+        let text = piece.trim();
         if text.is_empty() {
             continue;
         }
-        if let Some(previous) = out.last_mut() {
-            if continues_sentence(previous) {
-                text = lowercasing_first_word(&text);
-            } else if text.starts_with(char::is_lowercase) && ends_with_plain_full_stop(previous) {
-                previous.pop();
-            }
-        }
+        let text = match out.last_mut() {
+            Some(previous) => mend_seam(previous, text),
+            None => text.to_string(),
+        };
         out.push(text);
     }
     join(&out)
+}
+
+/// `next` as it carries on from `previous`, which loses a full stop that only
+/// marked a pause.
+pub fn mend_seam(previous: &mut String, next: &str) -> String {
+    if continues_sentence(previous) {
+        return lowercasing_first_word(next);
+    }
+    if next.starts_with(char::is_lowercase) && ends_with_plain_full_stop(previous) {
+        previous.pop();
+    }
+    next.to_string()
 }
 
 /// Drop "um" and "uh", with the comma after one, keeping a capital that
@@ -101,7 +110,7 @@ fn strip_line(line: &str) -> String {
             out.push(word);
             continue;
         }
-        capitalize |= bare.starts_with(char::is_uppercase);
+        capitalize |= bare.starts_with(char::is_uppercase) && out.last().is_none_or(|w| w.ends_with(['.', '!', '?', ':', '-']));
         // "so, um." keeps the sentence end: "so."
         let mark = word[bare.len()..].chars().find(|c| ".!?".contains(*c));
         if let (Some(last), Some(mark)) = (out.last_mut(), mark) {
@@ -115,6 +124,36 @@ fn strip_line(line: &str) -> String {
     format!("{indent}{}", out.join(" "))
 }
 
+/// "P S T" as "PST": the recognizer writes spelled letters apart. Two could
+/// be words ("Plan A I like"), so only three or more are joined.
+pub fn join_spelled_letters(text: &str) -> String {
+    let letter = |w: &str| {
+        let bare = w.trim_end_matches([',', '.', '!', '?', ':', ';']);
+        bare.len() == 1 && bare.starts_with(|c: char| c.is_ascii_uppercase())
+    };
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        // A mark after a letter ends the run.
+        let mut end = i;
+        while end < words.len() && letter(words[end]) {
+            end += 1;
+            if words[end - 1].len() > 1 {
+                break;
+            }
+        }
+        if end - i >= 3 {
+            out.push(words[i..end].concat());
+            i = end;
+        } else {
+            out.push(words[i].to_string());
+            i += 1;
+        }
+    }
+    out.join(" ")
+}
+
 /// A full stop that ends a sentence, not an abbreviation ("e.g.", "Dr.") or "...".
 fn ends_with_plain_full_stop(text: &str) -> bool {
     let Some(body) = text.strip_suffix('.') else { return false };
@@ -123,6 +162,34 @@ fn ends_with_plain_full_stop(text: &str) -> bool {
 }
 
 const ABBREVIATIONS: &[&str] = &["dr", "mr", "mrs", "ms", "st", "vs", "etc", "jr", "sr", "inc", "ltd", "co", "no", "approx"];
+
+/// Capitalize the first word of each sentence and line, and of the text when
+/// it `starts` a sentence. Only plain lowercase words change: "iPhone",
+/// "example.com", ".env" and "3pm" stay as they are.
+pub fn capitalize_sentences(text: &str, mut starts: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        if !word.is_empty() {
+            let core = word.trim_matches(|c: char| !c.is_alphanumeric());
+            let lead = &word[..word.find(char::is_alphanumeric).unwrap_or(0)];
+            let plain = !core.is_empty() && lead.chars().all(|c| "\"'“‘([{¿¡".contains(c)) && core.chars().all(|c| c.is_lowercase() || "'’-".contains(c));
+            if starts && plain {
+                out.push_str(&crate::text::layout::capitalize(piece));
+            } else {
+                out.push_str(piece);
+            }
+            let end = word.trim_end_matches(['"', '\'', '”', '’', ')', ']', '}']);
+            // "no." is an answer here; "no. 5" has no word to capitalize.
+            // A quoted question often sits inside a sentence.
+            starts = word.ends_with(['?', '!']) || end.eq_ignore_ascii_case("no.") || ends_with_plain_full_stop(end);
+        } else {
+            out.push_str(piece);
+        }
+        starts |= piece.ends_with('\n');
+    }
+    out
+}
 
 /// The text stops mid-sentence, with no closing mark. Quotes and brackets
 /// after a mark don't count.
@@ -257,16 +324,41 @@ mod tests {
     }
 
     #[test]
+    fn sentences_start_with_a_capital() {
+        let c = |t| capitalize_sentences(t, true);
+        assert_eq!(c("so we ship Friday. it's ready, right? yes! go"), "So we ship Friday. It's ready, right? Yes! Go");
+        assert_eq!(c("I said no. that's fine"), "I said no. That's fine");
+        assert_eq!(c("he said \"stop.\" then we left"), "He said \"stop.\" Then we left");
+        assert_eq!(c("one line\ntwo lines\n\nthree"), "One line\nTwo lines\n\nThree");
+        assert_eq!(c("bring fruit, e.g. apples. ask dr. lee at 3 p.m. on Monday"), "Bring fruit, e.g. apples. Ask dr. lee at 3 p.m. on Monday");
+        assert_eq!(c("she asked \"are you coming?\" and I said yes"), "She asked \"are you coming?\" and I said yes");
+        assert_eq!(c("wait... okay"), "Wait... okay");
+        for same in ["iPhone sales are up", "example.com is down", "3pm works", "", "🔥 nice", ".env is missing", "~/projects is full", "@sam can you look"] {
+            assert_eq!(c(same), same);
+        }
+        assert_eq!(capitalize_sentences("to the client. then call", false), "to the client. Then call");
+    }
+
+    #[test]
     fn hesitations_go() {
         assert_eq!(strip_hesitations("um we're almost out, uh, so grab some"), "we're almost out, so grab some");
         assert_eq!(strip_hesitations("Um, do not cancel it"), "Do not cancel it");
         assert_eq!(strip_hesitations("ship it, um."), "ship it.");
+        assert_eq!(strip_hesitations("I don't think Um see how it looks"), "I don't think see how it looks");
         assert_eq!(strip_hesitations("the umbrella and the hmm"), "the umbrella and the hmm");
         assert_eq!(strip_hesitations("I think so. Um. Maybe."), "I think so. Maybe.");
         assert_eq!(strip_hesitations("Really? Um."), "Really?");
         assert_eq!(strip_hesitations("Um,  do it"), "Do it");
         assert_eq!(strip_hesitations("list:\nUm, milk"), "list:\nMilk");
         assert_eq!(strip_hesitations("- a\n  - um, b"), "- a\n  - b");
+    }
+
+    #[test]
+    fn spelled_letters_join() {
+        assert_eq!(join_spelled_letters("around five E S T. Or P S T, sorry."), "around five EST. Or PST, sorry.");
+        assert_eq!(join_spelled_letters("in the C L I? What goes there"), "in the CLI? What goes there");
+        assert_eq!(join_spelled_letters("Plan A I like, and U S trips"), "Plan A I like, and U S trips");
+        assert_eq!(join_spelled_letters("grade A, B, C"), "grade A, B, C");
     }
 
     #[test]

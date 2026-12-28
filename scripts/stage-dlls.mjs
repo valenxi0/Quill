@@ -64,6 +64,7 @@ const nsh = [
   `    RmDir /r "$LOCALAPPDATA${bs}Quill${bs}Models"`,
   `    RmDir /r "$LOCALAPPDATA${bs}Quill${bs}Eval"`,
   `    RmDir /r "$LOCALAPPDATA${bs}Quill${bs}Sketches"`,
+  `    RmDir /r "$LOCALAPPDATA${bs}Quill${bs}Recordings"`,
   `    Delete "$LOCALAPPDATA${bs}Quill${bs}audio-restore.json"`,
   `    Delete "$LOCALAPPDATA${bs}Quill${bs}gpu-starting.json"`,
   `    RmDir /r "$APPDATA${bs}Quill"`,

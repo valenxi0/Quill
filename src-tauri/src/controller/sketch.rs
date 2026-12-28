@@ -215,7 +215,7 @@ impl Controller {
         }
         // History and stats get what was said; nothing is learned from a
         // Sketch's field.
-        self.record(cfg, &results, &raw, &body, metrics, release_to_paste, false);
+        self.record(cfg, &results, &raw, &body, samples, metrics, release_to_paste, false);
         self.shell.state_changed();
     }
 }

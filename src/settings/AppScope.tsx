@@ -47,13 +47,15 @@ function filterOptions(options: PickerOption[], query: string) {
   return options.filter((o) => o.pinned || words.every((w) => o.label.toLowerCase().includes(w) || o.app?.exe.toLowerCase().includes(w)));
 }
 
-function AppPicker({ label, value, options, onChange, placeholder }: {
+function AppPicker({ label, value, options, onChange, placeholder, inline }: {
   label: string;
   value: string;
   options: PickerOption[];
   onChange: (value: string) => void;
   /** Shown on the button while no option is chosen. */
   placeholder?: string;
+  /** Label beside the button, list above it: for the foot of a sheet. */
+  inline?: boolean;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -113,8 +115,8 @@ function AppPicker({ label, value, options, onChange, placeholder }: {
   };
   const activeIndex = Math.min(active, shown.length - 1);
   return (
-    <div ref={root} className="relative">
-      <span id={`${id}-label`} className="mb-1 block text-[13px] text-text-2">{label}</span>
+    <div ref={root} className={cx("relative", inline && "flex items-center justify-between gap-4")}>
+      <span id={`${id}-label`} className={inline ? "shrink-0" : "mb-1 block text-[13px] text-text-2"}>{label}</span>
       <button
         ref={trigger}
         type="button"
@@ -124,7 +126,7 @@ function AppPicker({ label, value, options, onChange, placeholder }: {
         aria-controls={`${id}-options`}
         aria-haspopup="listbox"
         aria-activedescendant={open && !searchable && activeIndex >= 0 ? `${id}-${activeIndex}` : undefined}
-        className="flex w-full items-center gap-2 rounded-[7px] border border-[#57575c] bg-well px-2.5 py-1.5 text-left"
+        className={cx("flex items-center gap-2 rounded-[7px] border border-[#57575c] bg-well px-2.5 py-1.5 text-left", inline ? "w-[230px]" : "w-full")}
         onClick={() => open ? close(false) : show()}
         onKeyDown={onKeyDown}
       >
@@ -133,7 +135,7 @@ function AppPicker({ label, value, options, onChange, placeholder }: {
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m4 6 4 4 4-4" /></svg>
       </button>
       {open && (
-        <div className="absolute top-full right-0 left-0 z-50 mt-1 overflow-hidden rounded-[9px] bg-sheet shadow-[0_12px_32px_rgb(0_0_0/0.6),0_0_0_1px_var(--edge)]" style={{ animation: "pop-in 0.12s ease-out" }}>
+        <div className={cx("absolute right-0 z-50 overflow-hidden rounded-[9px] bg-sheet shadow-[0_12px_32px_rgb(0_0_0/0.6),0_0_0_1px_var(--edge)]", inline ? "bottom-full mb-1 w-[230px]" : "top-full left-0 mt-1")} style={{ animation: "pop-in 0.12s ease-out" }}>
           {searchable && (
             <div className="flex items-center gap-2 border-b border-hairline px-2.5">
               <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-text-2"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
@@ -179,7 +181,7 @@ function AppPicker({ label, value, options, onChange, placeholder }: {
 }
 
 /** Where an entry applies. `anyApp` offers "All apps"; without it, an app must be chosen. */
-export function AppScope({ value, onChange, anyApp = true }: { value: string | null; onChange: (value: string | null) => void; anyApp?: boolean }) {
+export function AppScope({ value, onChange, anyApp = true, inline }: { value: string | null; onChange: (value: string | null) => void; anyApp?: boolean; inline?: boolean }) {
   const apps = useKnownApps();
   const [custom, setCustom] = useState(false);
   const selected = findApp(value ?? "", apps);
@@ -190,15 +192,17 @@ export function AppScope({ value, onChange, anyApp = true }: { value: string | n
     { value: "custom", label: "Other app…", pinned: true },
   ];
   return (
-    <div className="mb-3">
-      <AppPicker label={anyApp ? "Applies in" : "App"} placeholder="Choose an app" value={custom ? "custom" : selected?.exe ?? value ?? ""} options={options} onChange={(next) => {
+    <div className={inline ? "border-t border-hairline pt-2.5 pb-1" : "mb-3"}>
+      <AppPicker inline={inline} label={inline ? "Use in" : anyApp ? "Applies in" : "App"} placeholder="Choose an app" value={custom ? "custom" : selected?.exe ?? value ?? ""} options={options} onChange={(next) => {
         setCustom(next === "custom");
         onChange(next === "custom" ? "" : next || null);
       }} />
       {custom && <div className="mt-2"><TextField label="App file name" value={value ?? ""} onChange={(exe) => onChange(exe.trim().toLowerCase())} placeholder="Code.exe" /></div>}
-      <p className="mt-1 text-[13px] text-text-2">
-        {anyApp ? "A word for one app wins over the same word for all apps. " : ""}Quill uses the app you start dictating into.
-      </p>
+      {!inline && (
+        <p className="mt-1 text-[13px] text-text-2">
+          {anyApp ? "A snippet for one app wins over the same one for all apps. " : ""}Quill uses the app you start dictating into.
+        </p>
+      )}
     </div>
   );
 }

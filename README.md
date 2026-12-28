@@ -39,11 +39,11 @@ In the middle of a sentence Quill starts lowercase and drops a full stop the sen
 
 ## Privacy
 
-Quill processes audio in memory and discards it after transcription. Recognition and cleanup do not send audio or text to a server. Downloads and update checks need an internet connection.
+Quill processes audio in memory and discards it after transcription, unless you turn on Keep recordings. Recognition and cleanup do not send audio or text to a server. Downloads and update checks need an internet connection.
 
 Sketch screenshots are saved on your PC, in `%LOCALAPPDATA%\Quill\Sketches`, for 24 hours.
 
-Insights store counts on your PC, including words dictated and the app you used. Transcript history is off by default. If you enable it, Quill keeps what it heard and what it pasted on your PC for a day, a week, or a month (a day unless you change it). You can search it and redo any entry in another style. You can turn both features off in Settings.
+Insights store counts on your PC, including words dictated and the app you used. Transcript history is off by default. If you enable it, Quill keeps what it heard and what it pasted on your PC for a day, a week, or a month (a day unless you change it). You can search it and redo any entry in another style. Keep recordings, also off by default, saves the audio with each entry so you can play it back. A recording is deleted together with its entry. You can turn both features off in Settings.
 
 ## Build and contribute
 

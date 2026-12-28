@@ -9,6 +9,13 @@ use crate::speech::{has_speech, rms, SpeechMap, SAMPLE_RATE};
 pub const EARLY_MIN_SECONDS: f32 = 8.0;
 /// How far back from the end to look for a pause.
 pub const PAUSE_SEARCH_SECONDS: f32 = 5.0;
+/// The most audio heard again for context. More of it reads the same and adds
+/// to the wait after release; with 5 s, words start going missing. Reaching
+/// back over several pieces (16 or 24 s) gets a few names right and loses
+/// whole sentences.
+pub const CONTEXT_SECONDS: f32 = 8.0;
+/// The same for the last piece, the only one the speaker waits for.
+pub const LAST_CONTEXT_SECONDS: f32 = 2.0;
 const WINDOW: usize = SAMPLE_RATE * 400 / 1000;
 const HOP: usize = SAMPLE_RATE / 10;
 const QUIET_RMS: f32 = 0.012;
@@ -35,23 +42,36 @@ pub fn find_pause(samples: &[f32]) -> Option<usize> {
     (r < QUIET_RMS || r < overall * QUIET_RELATIVE).then_some(start + WINDOW / 2)
 }
 
+/// A stretch to recognize: `start..end` is new, and the audio from `from` to
+/// `start` was already recognized, and is heard again for its context.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Piece {
+    pub from: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
 /// Decides where to cut committed pieces off a growing recording.
 #[derive(Debug, Clone)]
 pub struct EarlySegmenter {
     committed: usize,
+    /// Start of the piece just before the committed point, if it had speech.
+    previous: Option<usize>,
     min_seconds: f32,
     search_seconds: f32,
+    context_seconds: f32,
+    last_context_seconds: f32,
 }
 
 impl Default for EarlySegmenter {
     fn default() -> Self {
-        Self::with_windows(EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS)
+        Self::with_windows(EARLY_MIN_SECONDS, PAUSE_SEARCH_SECONDS, CONTEXT_SECONDS, LAST_CONTEXT_SECONDS)
     }
 }
 
 impl EarlySegmenter {
-    pub fn with_windows(min_seconds: f32, search_seconds: f32) -> Self {
-        Self { committed: 0, min_seconds, search_seconds }
+    pub fn with_windows(min_seconds: f32, search_seconds: f32, context_seconds: f32, last_context_seconds: f32) -> Self {
+        Self { committed: 0, previous: None, min_seconds, search_seconds, context_seconds, last_context_seconds }
     }
 
     pub fn committed(&self) -> usize {
@@ -71,6 +91,28 @@ impl EarlySegmenter {
         let range = self.committed..cut;
         self.committed = cut;
         Some(range)
+    }
+
+    /// `range` with the piece before it as context. Every range from `poll`
+    /// and `last_piece` goes through here in order; one without speech is not
+    /// recognized, and what follows it starts afresh.
+    pub fn with_context(&mut self, range: Range<usize>, has_speech: bool) -> Option<Piece> {
+        self.piece(range, has_speech, self.context_seconds)
+    }
+
+    /// `with_context` for the range from `last_piece`.
+    pub fn last_with_context(&mut self, range: Range<usize>) -> Option<Piece> {
+        self.piece(range, true, self.last_context_seconds)
+    }
+
+    fn piece(&mut self, range: Range<usize>, has_speech: bool, context_seconds: f32) -> Option<Piece> {
+        let most = (context_seconds * SAMPLE_RATE as f32) as usize;
+        let from = self.previous.take().map_or(range.start, |p| p.max(range.start.saturating_sub(most)));
+        if !has_speech {
+            return None;
+        }
+        self.previous = Some(range.start);
+        Some(Piece { from, start: range.start, end: range.end })
     }
 
     /// The uncommitted tail left at release.
@@ -162,6 +204,20 @@ mod tests {
         // Without a pause, nothing is cut, however long it gets.
         let mut seg = EarlySegmenter::default();
         assert_eq!(seg.poll(&tone(20.0, 0.3)), None);
+    }
+
+    #[test]
+    fn a_piece_is_heard_with_the_one_before_it() {
+        let mut seg = EarlySegmenter::default();
+        assert_eq!(seg.with_context(0..100, true), Some(Piece { from: 0, start: 0, end: 100 }));
+        assert_eq!(seg.with_context(100..180, true), Some(Piece { from: 0, start: 100, end: 180 }));
+        assert_eq!(seg.with_context(180..300, true), Some(Piece { from: 100, start: 180, end: 300 }));
+        assert_eq!(seg.with_context(300..400, false), None);
+        assert_eq!(seg.with_context(400..500, true), Some(Piece { from: 400, start: 400, end: 500 }), "nothing said just before");
+        let (long, end) = (60 * SAMPLE_RATE, 65 * SAMPLE_RATE);
+        assert!(seg.with_context(500..long, true).is_some());
+        assert_eq!(seg.with_context(long..end, true), Some(Piece { from: 52 * SAMPLE_RATE, start: long, end }), "8 s is plenty");
+        assert_eq!(seg.last_with_context(end..end + 9), Some(Piece { from: 63 * SAMPLE_RATE, start: end, end: end + 9 }), "and less at release");
     }
 
     #[test]

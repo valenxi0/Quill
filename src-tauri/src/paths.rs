@@ -22,6 +22,11 @@ pub fn sketches_dir() -> PathBuf {
     env_dir("LOCALAPPDATA").join("Quill").join("Sketches")
 }
 
+/// `%LOCALAPPDATA%\Quill\Recordings`: the audio of dictations in the history.
+pub fn recordings_dir() -> PathBuf {
+    env_dir("LOCALAPPDATA").join("Quill").join("Recordings")
+}
+
 /// `%LOCALAPPDATA%\Quill\Eval`: benchmark clips.
 pub fn eval_dir() -> PathBuf {
     env_dir("LOCALAPPDATA").join("Quill").join("Eval")

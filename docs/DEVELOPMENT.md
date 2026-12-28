@@ -105,11 +105,13 @@ The dark installer lives in `src-tauri/windows`:
 
 `scripts/make-eval-set.ps1` writes 12 synthetic clips with transcripts to `%LOCALAPPDATA%\Quill\Eval`. Add `name.wav` and `name.txt` pairs to test your own recordings. `quill-bench [engineId…]` runs every installed engine through recognition, cleanup, and clipboard delivery. It writes results to `%TEMP%\quill\bench.json`. Keep recordings and generated reports outside the repository.
 
+With "Keep recordings" on, the audio of each history entry is in `%LOCALAPPDATA%\Quill\Recordings\<entry id>.wav`, as the recognizer got it. The matching `id` in `%APPDATA%\Quill\history.json` has the words heard and the words pasted. To replay one with `quill-bench --segments`, copy it out and put the right text beside it as `.txt`.
+
 ### Early segments
 
-While you talk, Quill recognizes finished stretches so that little is left after release. Once 8 s are waiting, it cuts at the longest pause in the last 5 s. `quill-bench --segments <dir> [--windows min/search,…] [--shard i/n]` replays recordings as if they were being spoken and reports the wait after release and the word differences from the reference texts. Shards can run together for accuracy; measure waits alone.
+While you talk, Quill recognizes finished stretches so that little is left after release. Once 8 s are waiting, it cuts at the longest pause in the last 5 s. Parakeet hears each piece together with up to 8 s before it (2 s for the last piece, which is the one you wait for), and the two texts are joined at a word they share (`stitch.rs`): a piece heard on its own often ends in a full stop where the speaker only paused. `quill-bench --segments <dir> [--windows min/search[/again[/last]],…] [--shard i/n]` replays recordings as if they were being spoken and reports the wait after release and the word differences from the reference texts. Shards can run together for accuracy; measure waits alone.
 
-Measured 2026-12-22 against another app's transcripts, which are a reference and not the truth. Accuracy is over 93 recordings of 8 to 130 s (6,626 words), waits over 31 of them on the CPU:
+Measured 2026-12-22 against another app's transcripts, which are a reference and not the truth. Accuracy is over 93 recordings of 8 to 130 s (6,626 words), waits over 31 of them on the CPU. Pieces were not yet heard again (`/0`):
 
 | Cut after / search | Words that differ | Mean wait | 90th percentile | Worst |
 |---|---|---|---|---|
@@ -118,6 +120,15 @@ Measured 2026-12-22 against another app's transcripts, which are a reference and
 | 10 s / 5 s | 10.75% | not timed | | |
 
 The accuracy differences are small enough to be chance; read them as "no worse".
+
+Hearing pieces again, measured 2026-12-24 over the 55 of those recordings that are cut at least once (2,519 words, whose transcripts have 172 sentence ends). Other work kept the CPU 70 to 95% busy, so compare the waits with each other only:
+
+| Heard again / before the last piece | Words that differ | Sentence ends | Mean wait | 90th percentile |
+|---|---|---|---|---|
+| none (before) | 12.27% | 190 | 0.68 s | 1.19 s |
+| 8 s / 2 s | 11.83% | 171 | 0.90 s | 1.22 s |
+| 8 s / 4 s | 11.87% | 172 | 1.10 s | 2.14 s |
+| 8 s / 8 s | 11.63% | 174 | 1.40 s | 2.51 s |
 
 ### Step timings
 
@@ -129,9 +140,9 @@ The models stay loaded between dictations. Every 15 seconds `spawn_model_keeper`
 
 ### Parakeet hotwords
 
-With Vocabulary, "Listen for these terms" on (`vocabularyBoost`, off by default), Parakeet gets the dictation's vocabulary terms as sherpa-onnx hotwords. Terms for the target app come first (Whisper keeps entry order, since it drops the start of a long prompt), terms with characters the model cannot spell are dropped, and at most 26 are passed, the largest list measured. Hotwords need modified beam search, so while the switch is on and any vocabulary term is active, Parakeet is rebuilt for beam search on its next use and stays that way until the switch goes off or the models leave memory. That holds for every app, including apps where no term applies: one decision for all apps avoids rebuilding the recognizer when you move between them. With the switch off it never leaves greedy search. If hotwords cannot start (no ASCII path to `bpe.vocab`, or beam search fails to load), Parakeet stays greedy and the Vocabulary page shows "Not available on this PC".
+With Vocabulary, "Listen for these terms" on (`vocabularyBoost`, off by default), Parakeet hears each stretch a second time with the dictation's vocabulary terms as sherpa-onnx hotwords, and only the terms are taken from that hearing (`stitch::swap_names`). Terms for the target app come first (Whisper keeps entry order, since it drops the start of a long prompt), terms with characters the model cannot spell are dropped, and at most 26 are passed, the largest list measured. Hotwords need modified beam search, so while the switch is on and any vocabulary term is active, a second recognizer with beam search is kept in memory beside the greedy one, until the switch goes off or the models leave memory. With the switch off there is only the greedy one. If hotwords cannot start (no ASCII path to `bpe.vocab`, or beam search fails to load), Parakeet stays greedy and the Vocabulary page shows "Not available on this PC".
 
-The switch stays off by default because sherpa-onnx 1.13.8's beam search for TDT models drops speech after pauses. sherpa-onnx PR #4084 measured this Parakeet export on 20 real-speech clips: 40.9% WER with beam search against 17.2% greedy, with 14 clips losing over 20% of their words after 0.8 to 2.5 s pauses. The synthetic clips below do not reach that case. #4084 was merged after 1.13.8 shipped, so re-measure when the crate moves past it.
+Nothing but terms is taken from the second hearing because sherpa-onnx 1.13.8's beam search for TDT models drops speech after pauses. sherpa-onnx PR #4084 measured this Parakeet export on 20 real-speech clips: 40.9% WER with beam search against 17.2% greedy, with 14 clips losing over 20% of their words after 0.8 to 2.5 s pauses. The synthetic clips below do not reach that case. #4084 was merged after 1.13.8 shipped, so re-measure when the crate moves past it.
 
 Hotwords also need a sentencepiece vocabulary. The Parakeet download has only `tokens.txt`, so Quill writes `bpe.vocab` beside it, scoring each piece by minus its id. That split differs from the model's own BPE for some words (11 of the 26 test terms), and those terms get less help. sherpa-onnx issues #4088 and #3980 add a way to pass a term as the model's own pieces. sherpa-onnx opens `bpe.vocab` as a narrow string and exits the process when that fails, so Quill passes an ASCII path only: the full path, or its 8.3 short form. With neither, Parakeet stays on greedy search.
 
@@ -166,11 +177,17 @@ Parakeet recognizes speech. S1-mini cleans English through llama.cpp. Other lang
 
 Set `QUILL_CLEANUP_EVAL=1`, then run `cargo test -p quill --release --locked real_model_cleanup_eval -- --ignored --nocapture` with the release environment above. The test uses installed model weights and checks 65 fixtures. Rubrics grade what Quill would deliver: the transcript goes through the same pipeline as a dictation, guard retries on halves included. The guard decision is for one cleanup of the whole transcript. It writes outputs, timing, guard decisions, and rubric misses to `%LOCALAPPDATA%\Quill\Eval\cleanup-report.json`. Do not commit generated reports.
 
-The cleanup guard keeps the words as heard when S1-mini drops a negation, writes a figure nobody said, drops a sentence, a clause, most of a short dictation, or an opening instruction, writes much more than was said, or answers a question. A clause taken back is allowed to go: a false start ending on a word no sentence ends on ("I think we should."), or one a retraction follows ("Friday. Sorry, I meant Monday."). "No", "sorry", "actually", and "wait" alone don't take anything back. Fillers, hesitations, and unit words ("dollars", "per hour") never count as lost. In the eval, S1-mini never answered a dictated question, but it follows dictated instructions such as "Translate this into French," by deleting them; the `obeyed-*` fixtures cover that.
+The cleanup guard keeps the words as heard when S1-mini drops a negation, writes a figure nobody said, drops a sentence, a clause, most of a short dictation, or an opening instruction, writes much more than was said, or answers a question. It also keeps them when a phrase with a word that carries meaning is cut and nothing takes its place, unless the speaker began again ("I want to wake, I want to wait") or corrected themselves (`dropped_phrase`). A clause taken back is allowed to go: a false start ending on a word no sentence ends on ("I think we should."), or one a retraction follows ("Friday. Sorry, I meant Monday."). "No", "sorry", "actually", and "wait" alone don't take anything back. Fillers, hesitations, and unit words ("dollars", "per hour") never count as lost. In the eval, S1-mini never answered a dictated question, but it follows dictated instructions such as "Translate this into French," by deleting them; the `obeyed-*` fixtures cover that.
+
+When a rejected piece can't be halved any more, `text/salvage.rs` takes S1-mini's edits one at a time and keeps those the guard allows, so one bad cut doesn't cost the good edits around it. It is stricter than the guard: a replacement may not lose a word that carries meaning, and a cut may not take the end of a sentence with it. History still says that words were kept.
+
+S1-mini resolves corrections well in a short text and often leaves both versions in a long one. So before cleaning the whole text, the pipeline finds the sentences that may hold one (`text/repair.rs`: a cue such as "no", "wait" or "I mean", or a phrase said twice) and has S1-mini clean each alone, under the same guard. A phrase begun again right after a word that can't end one ("Can you open the can you close") loses its first half without S1-mini, which tends to keep the wrong one. So does a list begun again to name what it lists ("make these one numbers one, two, three"). S1-mini keeps both versions of most other restarts without a cue, even alone. Words S1-mini capitalizes inside a sentence go back to lowercase when Parakeet wrote them so (`undo_title_case`): over 102 dictations it added six such capitals, and five were wrong.
 
 Cleanup has two time limits, after which the words go out as heard. One S1-mini call stops after 5 s plus 10 ms per prompt token plus 80 ms per output-budget token. A whole dictation, timed from when S1-mini is loaded, starts no new cleanup call, retries included, after 20 s plus 100 ms per word. On a Ryzen 7 7800X3D, `quill-bench --s1` cleans its 83-word text in 0.27 to 0.31 s on an RTX 3070 Ti and in 2.0 to 2.1 s on the CPU alone (`GGML_VK_VISIBLE_DEVICES=` hides the GPU), so the limits are about 10 times the CPU time for that text. With other builds saturating the CPU, the same clean took 125 s and once 1,283 s.
 
 S1-mini drafts from the transcript (prompt lookup decoding, `quill_core::text::lookup`). When the last two tokens written also appear in the transcript, up to 32 tokens after that point are decoded in one batch, and only those the greedy sampler picks are kept. A batch gives slightly different logits than one token at a time, so where the best two are within 0.5, the token is decoded again alone. `quill-bench --s1-lookup <dir> [--drafts match/draft/margin,…] [--passes N]` alternates both on the `.txt` files in a folder and counts outputs that differ. On an RTX 3070 Ti, 158 transcripts ran 2.0 times as fast in one pass, and 40 of them 1.8 times over three, with no output changed; texts of 80 words or more went from 587 to 258 ms. Very short texts gain little. Without the margin, 2 of the 158 changed.
+
+`quill-bench --cleanup <dir>` runs the `.txt` files in a folder, transcripts as heard, through Polished cleanup and its guard, and writes what went in, what came out and what the guard kept to `%TEMP%\quill\cleanup.json`.
 
 The CPU drafts too, where a batch can change the text despite the margin. Over 30 transcripts, drafting on 4 threads was 3.4 times as fast as one token at a time on 8. One text came out worded differently, and one that used to run into the time limit was cleaned in under a second.
 

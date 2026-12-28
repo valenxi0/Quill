@@ -22,7 +22,7 @@ use quill_core::context::AppContext;
 use quill_core::engines::{AssetId, EngineId};
 use quill_core::errors::DictationError;
 use quill_core::pipeline::Recipe;
-use quill_core::segments::EarlySegmenter;
+use quill_core::segments::{EarlySegmenter, Piece};
 use quill_core::settings::CleanupLevel;
 use quill_core::state::{Activation, Binding, Phase};
 use quill_core::stats::Metrics;
@@ -96,15 +96,11 @@ struct Preview {
 /// The longest stretch of audio a preview decodes.
 const PREVIEW_WINDOW: usize = SAMPLE_RATE * 15;
 
-/// What the recognizer heard in one stretch of audio, before cleanup.
-struct Heard {
-    text: String,
-    language: Option<String>,
-}
-
 enum Job {
-    Segment(Vec<f32>),
-    Finish { stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
+    /// The audio of `piece`, with its context.
+    Segment { samples: Vec<f32>, piece: Piece },
+    /// `samples` is the whole recording.
+    Finish { samples: Vec<f32>, stopped: Instant, stop: Duration, audio_seconds: f64, rms_dbfs: f32 },
     Sketch { samples: Vec<f32>, speech: Option<SpeechMap>, session: Arc<crate::sketch::Session>, stopped: Instant },
 }
 
@@ -117,6 +113,7 @@ struct SessionConfig {
     level: CleanupLevel,
     target: target::Target,
     history_at_start: bool,
+    recordings_at_start: bool,
     spoken_enter: bool,
     splits_terminal_pastes: bool,
     /// Vocabulary output whose casing survives fitting to the cursor.

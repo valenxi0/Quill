@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChartBar, Waveform } from "@phosphor-icons/react";
 import { api, type Insights } from "../lib/api";
-import { compact, duration, monthDay, weekday } from "../lib/format";
+import { compact, duration, monthDay, shortDay, weekday } from "../lib/format";
 import type { Ctx } from "./App";
 import { AppIcon } from "./AppScope";
 import { paintColumn, paintShare } from "./dither";
@@ -19,7 +19,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
   return (
     <>
       {counted ? (
-        <Week insights={insights} />
+        <Totals insights={insights} />
       ) : (
         <Card>
           {counting ? (
@@ -36,10 +36,6 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <>
           <Heading>Where you talk</Heading>
           <Apps insights={insights} />
-          <Heading right={<span className="text-[13px] text-text-2 tabular-nums">Longest {insights.longestStreak}</span>}>
-            {insights.currentStreak} day streak
-          </Heading>
-          <Streak insights={insights} />
         </>
       )}
     </>
@@ -59,9 +55,9 @@ function Drawing({ className, draw, deps }: { className: string; draw: (canvas: 
 
 function Facts({ facts }: { facts: [value: string, label: string, title?: string][] }) {
   return (
-    <dl className="grid border-t border-hairline" style={{ gridTemplateColumns: `repeat(${facts.length}, 1fr)` }}>
+    <dl className="-mt-px -ml-px grid grid-cols-4">
       {facts.map(([value, label, title]) => (
-        <div key={label} title={title} className="flex flex-col-reverse border-hairline py-3 pr-2 pl-4 first:pl-5 [&+&]:border-l">
+        <div key={label} title={title} className="flex flex-col-reverse justify-end border-t border-l border-hairline py-3 pr-1 pl-4 nth-[4n+1]:pl-5">
           <dt className="text-[13px] text-text-2">{label}</dt>
           <dd className="text-[17px] font-semibold tabular-nums">{value}</dd>
         </div>
@@ -70,7 +66,7 @@ function Facts({ facts }: { facts: [value: string, label: string, title?: string
   );
 }
 
-function Week({ insights: i }: { insights: Insights }) {
+function Totals({ insights: i }: { insights: Insights }) {
   const days = i.heatmap.filter((d) => !d.future).slice(-7);
   const most = Math.max(1, ...days.map((d) => d.words));
   return (
@@ -89,14 +85,24 @@ function Week({ insights: i }: { insights: Insights }) {
           ))}
         </div>
       </div>
-      <Facts
-        facts={[
-          [duration(i.weekSavedSeconds), "typing saved", "This week, compared with typing at 40 words a minute"],
-          [`${Math.round(i.wpm)} wpm`, "speaking speed"],
-          [compact(i.fillersRemoved), "ums cut"],
-          [i.medianLatency == null ? "–" : `${i.medianLatency.toFixed(1)} s`, "to paste", "Middle value of your last 200 dictations"],
-        ]}
-      />
+      <div className="border-t border-hairline px-5 pt-3 pb-4">
+        <h2 className="mb-3 font-medium tabular-nums">{i.currentStreak} day streak</h2>
+        <Year insights={i} />
+      </div>
+      <div className="overflow-hidden border-t border-hairline">
+        <Facts
+          facts={[
+            [duration(i.weekSavedSeconds), "saved this week", "Compared with typing at 40 words a minute"],
+            [duration(i.monthSavedSeconds), "saved this month", "Compared with typing at 40 words a minute"],
+            [`${compact(i.totalWords)} words`, i.since ? `since ${shortDay(i.since)}` : "in all"],
+            [`${i.longestStreak} days`, "longest streak"],
+            [`${Math.round(i.wpm)} wpm`, "speaking speed"],
+            [compact(i.fillersRemoved), "ums cut"],
+            [compact(i.dictionaryExpansions), "vocabulary fixes"],
+            [i.medianLatency == null ? "–" : `${i.medianLatency.toFixed(1)} s`, "to paste", "Middle value of your last 200 dictations"],
+          ]}
+        />
+      </div>
     </Card>
   );
 }
@@ -126,31 +132,20 @@ function Empty({ children }: { children: ReactNode }) {
 
 const SHADES = ["bg-fill", "bg-accent/30", "bg-accent/55", "bg-accent/80", "bg-[#8ea8ff]"];
 
-function Streak({ insights: i }: { insights: Insights }) {
+function Year({ insights: i }: { insights: Insights }) {
   const most = Math.max(1, ...i.heatmap.map((d) => d.words));
   const shade = (words: number) => SHADES[Math.ceil((words / most) * (SHADES.length - 1))];
   return (
-    <Card>
-      <div className="px-5 py-4">
-        <div className="flex w-fit max-w-[calc(round(down,100%+3px,12px)-3px)] justify-end overflow-hidden">
-          <div className="grid shrink-0 auto-cols-[9px] grid-flow-col grid-rows-[repeat(7,9px)] gap-[3px]">
-            {i.heatmap.map((d) => (
-              <span
-                key={d.date}
-                title={d.future ? undefined : `${monthDay(d.date)}: ${d.words} words`}
-                className={cx("rounded-[2px]", d.future ? "opacity-0" : shade(d.words))}
-              />
-            ))}
-          </div>
-        </div>
+    <div className="flex w-fit max-w-[calc(round(down,100%+3px,12px)-3px)] justify-end overflow-hidden">
+      <div className="grid shrink-0 auto-cols-[9px] grid-flow-col grid-rows-[repeat(7,9px)] gap-[3px]">
+        {i.heatmap.map((d) => (
+          <span
+            key={d.date}
+            title={d.future ? undefined : `${monthDay(d.date)}: ${d.words} words`}
+            className={cx("rounded-[2px]", d.future ? "opacity-0" : shade(d.words))}
+          />
+        ))}
       </div>
-      <Facts
-        facts={[
-          [compact(i.totalWords), i.since ? `words since ${monthDay(i.since)}` : "words in all"],
-          [duration(i.monthSavedSeconds), "saved this month"],
-          [compact(i.dictionaryExpansions), "vocabulary fixes"],
-        ]}
-      />
-    </Card>
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   Quotes,
   Smiley,
   TerminalWindow,
+  TextAa,
 } from "@phosphor-icons/react";
 import type { AppStyle, CleanupLevel } from "../lib/api";
 import type { Ctx } from "./App";
@@ -21,7 +22,7 @@ import { Button, Card, Heading, Picker, radioKeys, Row, RowButton, Segmented, Sh
 
 export const STYLES: { value: CleanupLevel; label: string; example: string }[] = [
   { value: "verbatim", label: "Verbatim", example: "Um, so for Friday, we need, uh, the installer and a demo." },
-  { value: "light", label: "Casual", example: "so for Friday we need the installer and a demo" },
+  { value: "light", label: "Casual", example: "So for Friday we need the installer and a demo" },
   { value: "full", label: "Polished", example: "For Friday, we need the installer and a demo." },
   { value: "compose", label: "Compose", example: "Polished, and anything you list becomes a real list." },
 ];
@@ -215,6 +216,21 @@ const contractions: Setting = {
   ),
 };
 
+const LOWERCASE_DETAIL = 'Starts sentences in lowercase. Names and "I" keep their capitals.';
+const lowercase: Setting = {
+  ...toggle("lowercaseCasual", TextAa, "Lowercase Casual", { detail: LOWERCASE_DETAIL, words: "capitals capitalize capitalization uppercase all" }),
+  Row: ({ ctx, label }) => (
+    <ToggleRow
+      icon={TextAa}
+      label={label}
+      detail={LOWERCASE_DETAIL}
+      disabled={!cleansUp(ctx)}
+      checked={ctx.state.settings.voiceDictation.lowercaseCasual}
+      onChange={(lowercaseCasual) => ctx.saveVd({ lowercaseCasual })}
+    />
+  ),
+};
+
 const pressEnter = toggle("spokenEnter", PaperPlaneRight, 'Say "press enter" to send', { words: "submit command chat" });
 
 const more = [
@@ -223,6 +239,7 @@ const more = [
   toggle("layoutCues", Smiley, "Spoken line breaks and emoji", { detail: 'Say "new line" or "thumbs up emoji".', words: "new paragraph" }),
   numbers,
   contractions,
+  lowercase,
   toggle("splitsTerminalPastes", TerminalWindow, "Split long pastes in terminals", { words: "claude code codex placeholder" }),
   toggle("restoreClipboard", ClipboardText, "Put back what you copied", { words: "clipboard restore paste" }),
 ];
@@ -237,7 +254,7 @@ export function Writing({ ctx }: { ctx: Ctx }) {
       <Heading>Apps</Heading>
       <Group ctx={ctx} of={[perApp]} />
       <Group ctx={ctx} of={[pressEnter]} />
-      <More ctx={ctx} page="writing" summary="App matching, numbers, emoji, contractions, pasting" of={more} />
+      <More ctx={ctx} page="writing" summary="App matching, numbers, emoji, contractions, lowercase, pasting" of={more} />
     </>
   );
 }

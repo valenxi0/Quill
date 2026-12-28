@@ -18,6 +18,7 @@ fn recipe() -> Recipe {
         context: AppContext::General,
         writes_numbers: false,
         vocabulary: vec![],
+        lowercase_casual: false,
         knows_word: None,
     }
 }
@@ -224,6 +225,9 @@ fn casual_cleanup_cannot_lowercase_a_cue_boundary() {
     }
     let mut r = recipe();
     r.directive = Directive::for_recording(CleanupLevel::Light, AppContext::General, false);
+    let out = process_segment("hi, new line thanks", Some("en"), &r, Some(&mut Lower), None);
+    assert_eq!(out.text, "Hi,\nThanks");
+    r.lowercase_casual = true;
     let out = process_segment("hi, new line thanks", Some("en"), &r, Some(&mut Lower), None);
     assert_eq!(out.text, "hi,\nThanks");
 }

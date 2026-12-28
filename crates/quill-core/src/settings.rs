@@ -199,6 +199,8 @@ pub struct VoiceDictation {
     pub raw_hotkey: Option<Hotkey>,
     pub cleanup_level: CleanupLevel,
     pub formal_register: bool,
+    /// Casual starts sentences in lowercase.
+    pub lowercase_casual: bool,
     pub layout_cues: bool,
     pub language: String,
     pub writes_numbers: bool,
@@ -235,6 +237,8 @@ pub struct VoiceDictation {
     /// transcript stays on the clipboard.
     pub restore_clipboard: bool,
     pub history_retention: crate::history::Retention,
+    /// Keep the audio of each dictation as long as its history entry.
+    pub history_audio: bool,
     /// How the recording pill draws your voice.
     #[serde(deserialize_with = "pill_style_or_bars")]
     pub pill_style: PillStyle,
@@ -246,6 +250,11 @@ impl VoiceDictation {
     /// apps never rebuilds the recognizer.
     pub fn wants_hotwords(&self) -> bool {
         self.vocabulary_boost && self.vocabulary.iter().any(|e| e.is_active() && e.kind == EntryKind::Vocabulary)
+    }
+
+    /// Recordings belong to history entries, so they need the history on.
+    pub fn keeps_recordings(&self) -> bool {
+        self.history_enabled && self.history_audio
     }
 }
 
@@ -322,6 +331,7 @@ impl Default for VoiceDictation {
             raw_hotkey: None,
             cleanup_level: CleanupLevel::Full,
             formal_register: false,
+            lowercase_casual: false,
             layout_cues: true,
             language: "auto".into(),
             writes_numbers: true,
@@ -344,6 +354,7 @@ impl Default for VoiceDictation {
             vocabulary_boost: false,
             restore_clipboard: false,
             history_retention: crate::history::Retention::Day,
+            history_audio: false,
             pill_style: PillStyle::Bars,
         }
     }
@@ -589,12 +600,16 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"voiceDictation":{"engine":"parakeetS1","historyEnabled":true}}"#).unwrap();
         assert!(!old.voice_dictation.restore_clipboard, "the transcript stays on the clipboard");
         assert_eq!(old.voice_dictation.history_retention, Retention::Day);
+        assert!(!old.voice_dictation.keeps_recordings(), "audio is only kept when asked");
         let json = serde_json::to_value(Settings::default()).unwrap();
         assert_eq!(json["voiceDictation"]["restoreClipboard"], false);
         assert_eq!(json["voiceDictation"]["historyRetention"], "day");
         let set: Settings = serde_json::from_str(r#"{"voiceDictation":{"restoreClipboard":true,"historyRetention":"week"}}"#).unwrap();
         assert!(set.voice_dictation.restore_clipboard);
         assert_eq!(set.voice_dictation.history_retention, Retention::Week);
+        let kept = |json: &str| serde_json::from_str::<Settings>(json).unwrap().voice_dictation.keeps_recordings();
+        assert!(kept(r#"{"voiceDictation":{"historyEnabled":true,"historyAudio":true}}"#));
+        assert!(!kept(r#"{"voiceDictation":{"historyEnabled":false,"historyAudio":true}}"#));
     }
 
     #[test]

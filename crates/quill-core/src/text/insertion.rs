@@ -21,9 +21,22 @@ const ALWAYS_CAPITAL: &[&str] = &[
     "March", "April", "June", "July", "August", "September", "October", "November", "December", "English",
 ];
 
+const ATTACHMENTS: &[&str] = &[".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".svg", ".pdf", ".mp4", ".mov"];
+
+/// The caret follows a picture or file attached in the text box: apps show
+/// it as its file name ("image.png") or as "[Image #1]".
+fn follows_attachment(before: &str) -> bool {
+    let word = before.rsplit(char::is_whitespace).next().unwrap_or(before).to_lowercase();
+    ATTACHMENTS.iter().any(|ext| word.ends_with(ext))
+        || (before.ends_with(']') && before.rfind('[').is_some_and(|at| before[at..].to_lowercase().starts_with("[image")))
+}
+
 /// Whether `before` leaves the caret inside a sentence.
 fn continues_sentence(before: &str) -> bool {
     let trimmed = before.trim_end_matches([' ', '\t']);
+    if follows_attachment(trimmed) {
+        return false;
+    }
     // An opening quote starts quoted speech, which takes a capital.
     if trimmed.is_empty() || trimmed.ends_with(['\n', '\r', '"', '“', '‘']) {
         return false;
@@ -50,17 +63,20 @@ fn lowercasable(text: &str, protected: &[String]) -> bool {
     if word == "I" || word.starts_with("I'") || word.starts_with("I’") || ALWAYS_CAPITAL.contains(&bare) {
         return false;
     }
-    if protected.iter().any(|p| p.split_whitespace().next() == Some(word.as_str())) {
+    let starts_text = |p: &String| {
+        let output = p.trim().lines().next().unwrap_or_default().trim_end();
+        text.strip_prefix(output).is_some_and(|rest| !output.is_empty() && !rest.starts_with(char::is_alphanumeric))
+    };
+    if protected.iter().any(starts_text) {
         return false;
     }
-    // The same word capitalized after the first word: a name.
-    !text
-        .split_whitespace()
-        .skip(1)
-        .zip(text.split_whitespace())
-        .any(|(w, prev)| {
+    // The same word capitalized again inside a line: a name.
+    !text.lines().any(|line| {
+        let words = || line.split_whitespace().filter(|w| w.contains(char::is_alphanumeric));
+        words().skip(1).zip(words()).any(|(w, prev)| {
             w.trim_matches(|c: char| !c.is_alphanumeric()) == word && !prev.ends_with(SENTENCE_ENDS)
         })
+    })
 }
 
 fn lowercase_first(text: &str) -> String {
@@ -152,6 +168,15 @@ mod tests {
         assert_eq!(fit("Then we ship.", &at("Done.", ""), &[]), " Then we ship.");
         assert_eq!(fit("Then we ship.", &at("Done.\n", ""), &[]), "Then we ship.");
         assert_eq!(fit("Then we ship.", &at("Note: ", ""), &[]), "Then we ship.");
+    }
+
+    #[test]
+    fn after_an_attached_picture_a_sentence_starts() {
+        assert_eq!(fit("Can we combine these?", &at("How does it look?\n\nimage.png ", ""), &[]), "Can we combine these?");
+        assert_eq!(fit("Can we combine these?", &at("image.png", ""), &[]), " Can we combine these?");
+        assert_eq!(fit("One more thing.", &at("[Image #2] ", ""), &[]), "One more thing.");
+        assert_eq!(fit("The other one.", &at("the image is ", ""), &[]), "the other one.");
+        assert_eq!(fit("The other one.", &at("see [1]", ""), &[]), " the other one.");
     }
 
     #[test]

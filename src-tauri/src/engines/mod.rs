@@ -2,6 +2,7 @@
 //! `SpeechEngine` and `TextCleaner`; adding an engine is a data change.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,6 +10,9 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use quill_core::engines::{AssetId, EngineId, Recognizer, ENGINES};
 use quill_core::pipeline::{CleanError, Cleaner};
+use quill_core::segments::Piece;
+use quill_core::speech::SAMPLE_RATE;
+use quill_core::stitch::{self, stitch, Word};
 use quill_core::text::directive::Directive;
 
 use crate::models::ModelManager;
@@ -32,7 +36,32 @@ pub struct TranscribeRequest {
 #[derive(Debug, Clone, Default)]
 pub struct Transcript {
     pub text: String,
+    /// The text word by word with times, from engines that give them.
+    pub words: Vec<Word>,
     pub language: Option<String>,
+}
+
+/// Recognizes the next piece of a dictation and carries on what was heard with
+/// it. The piece before it is heard again when the engine times its words,
+/// which is what joining the two takes. If that pass hears nothing new, the
+/// piece gets one of its own.
+pub fn carry_on<E>(heard: &mut Vec<Transcript>, piece: &Piece, mut recognize: impl FnMut(Range<usize>) -> Result<Transcript, E>) -> Result<(), E> {
+    let seconds = |sample: usize| sample as f32 / SAMPLE_RATE as f32;
+    let mut hear = |from: usize| {
+        let mut new = recognize(from..piece.end)?;
+        new.words.iter_mut().for_each(|w| w.start += seconds(from));
+        Ok(new)
+    };
+    if let Some(last) = heard.last_mut().filter(|h| piece.from < piece.start && !h.words.is_empty()) {
+        let again = hear(piece.from)?;
+        if again.words.last().is_some_and(|w| w.start >= seconds(piece.start)) {
+            stitch(&mut last.words, again.words, seconds(piece.from)..seconds(piece.start));
+            last.text = stitch::text(&last.words);
+            return Ok(());
+        }
+    }
+    heard.push(hear(piece.start)?);
+    Ok(())
 }
 
 pub trait SpeechEngine: Send {
@@ -319,6 +348,46 @@ mod cleanup_eval;
 #[cfg(all(test, feature = "sherpa"))]
 mod tests {
     use super::*;
+
+    fn heard(text: &str, times: &[f32]) -> Transcript {
+        let words = text.split(' ').zip(times).map(|(w, t)| Word { text: w.into(), start: *t }).collect();
+        Transcript { text: text.into(), words, language: None }
+    }
+
+    /// Runs `pieces` (in seconds) through `carry_on` with canned answers, and
+    /// returns the texts and the stretches that were recognized.
+    fn carried(pieces: &[(usize, usize, usize)], answers: &[Transcript]) -> (Vec<String>, Vec<Range<usize>>) {
+        let (mut out, mut asked, mut answers) = (Vec::new(), Vec::new(), answers.iter());
+        for &(from, start, end) in pieces {
+            let piece = Piece { from: from * SAMPLE_RATE, start: start * SAMPLE_RATE, end: end * SAMPLE_RATE };
+            carry_on(&mut out, &piece, |r| {
+                asked.push(r.start / SAMPLE_RATE..r.end / SAMPLE_RATE);
+                answers.next().cloned().ok_or("asked once too often")
+            })
+            .unwrap();
+        }
+        (out.into_iter().map(|t| t.text).collect(), asked)
+    }
+
+    #[test]
+    fn a_piece_carries_on_the_one_before_it() {
+        let answers = [heard("we should test. This", &[0.5, 2.0, 4.0, 7.0]), heard("should test this before friday", &[2.0, 4.0, 7.0, 9.0, 11.0]), heard("before friday, ok", &[1.0, 3.0, 6.0])];
+        let (texts, asked) = carried(&[(0, 0, 8), (0, 8, 12), (8, 12, 16)], &answers);
+        assert_eq!(texts, ["we should test this before friday, ok"]);
+        assert_eq!(asked, [0..8, 0..12, 8..16], "one pass per piece");
+    }
+
+    #[test]
+    fn without_word_times_pieces_stay_apart() {
+        let answers = [heard("one two", &[]), heard("three", &[])];
+        assert_eq!(carried(&[(0, 0, 8), (0, 8, 12)], &answers), (vec!["one two".into(), "three".into()], vec![0..8, 8..12]));
+        // Times missing only the second time: the piece is heard on its own.
+        let answers = [heard("one two", &[1.0, 2.0]), heard("one two three", &[]), heard("three", &[1.0])];
+        assert_eq!(carried(&[(0, 0, 8), (0, 8, 12)], &answers), (vec!["one two".into(), "three".into()], vec![0..8, 0..12, 8..12]));
+        // The second pass stops at the pause: what was said after it is not lost.
+        let answers = [heard("one two", &[1.0, 2.0]), heard("one two", &[1.0, 2.0]), heard("three", &[1.0])];
+        assert_eq!(carried(&[(0, 0, 8), (0, 8, 12)], &answers), (vec!["one two".into(), "three".into()], vec![0..8, 0..12, 8..12]));
+    }
 
     #[test]
     #[ignore = "needs the installed Parakeet and S1-mini weights"]

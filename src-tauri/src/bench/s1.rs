@@ -7,9 +7,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use quill_core::pipeline::cleanup_budget;
+use quill_core::context::AppContext;
+use quill_core::pipeline::{cleanup_budget, process_segment, CleanError, Cleaner, Recipe};
 use quill_core::text::chunker::{chunk, WORD_BUDGET};
 use quill_core::text::directive::Directive;
+use quill_core::text::numbers::default_itn;
 
 use super::percentile;
 use crate::engines::s1::{Lookup, S1Mini};
@@ -106,4 +108,57 @@ pub fn lookup(args: &[String]) -> Result<(), String> {
         report.push(serde_json::json!({ "way": label, "ms": medians[w], "outputs": outputs[w], "different": different }));
     }
     super::write_report("s1-lookup.json", &serde_json::json!({ "texts": texts, "ways": report }))
+}
+
+struct Live(S1Mini, Vec<(String, String)>);
+
+impl Cleaner for Live {
+    fn clean(&mut self, text: &str, directive: Directive, deadline: Instant) -> Result<String, CleanError> {
+        let out = self.0.clean(text, directive, deadline)?;
+        self.1.push((text.to_string(), out.clone()));
+        Ok(out)
+    }
+}
+
+/// `quill-bench --cleanup <dir>`: every `.txt` in `<dir>`, a transcript as it
+/// was heard, through Polished cleanup and its guard. Shows what cleanup
+/// changes in real dictations.
+pub fn cleanup(args: &[String]) -> Result<(), String> {
+    let dir = PathBuf::from(args.first().ok_or("usage: --cleanup <dir>")?);
+    let models = crate::models::ModelManager::new(crate::paths::models_dir(), || {});
+    let mut s1 = S1Mini::new(models.weights(quill_core::engines::AssetId::S1Mini), crate::platform::system::inference_threads());
+    s1.load()?;
+    let mut cleaner = Live(s1, Vec::new());
+    let itn = default_itn();
+    let recipe = Recipe {
+        directive: Some(Directive::default()),
+        layout_cues: true,
+        context: AppContext::General,
+        writes_numbers: true,
+        lowercase_casual: false,
+        vocabulary: vec![],
+        knows_word: None,
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    files.sort();
+    let mut report = Vec::new();
+    for path in files {
+        let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let start = Instant::now();
+        let out = process_segment(raw.trim(), Some("en"), &recipe, Some(&mut cleaner), itn.as_deref());
+        report.push(serde_json::json!({
+            "clip": path.file_stem().unwrap_or_default().to_string_lossy(),
+            "raw": out.raw,
+            "text": out.text,
+            "kept": out.kept.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>(),
+            "retries": out.retries,
+            "calls": std::mem::take(&mut cleaner.1),
+            "ms": start.elapsed().as_secs_f64() * 1000.0,
+        }));
+    }
+    super::write_report("cleanup.json", &serde_json::json!(report))
 }

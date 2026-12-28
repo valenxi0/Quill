@@ -15,6 +15,7 @@ const defaults: VoiceDictation = {
   rawHotkey: null,
   cleanupLevel: "full",
   formalRegister: false,
+  lowercaseCasual: false,
   layoutCues: true,
   language: "auto",
   writesNumbers: true,
@@ -37,6 +38,7 @@ const defaults: VoiceDictation = {
   vocabularyBoost: false,
   restoreClipboard: false,
   historyRetention: "week",
+  historyAudio: false,
   pillStyle: "bars",
 };
 
@@ -49,6 +51,8 @@ const settings: Settings = {
     ...defaults,
     ...(shortcuts && { activationMode: "holdOrLock", hotkey: { vk: 0xa5, modifiers: 0 }, rawHotkey: { vk: 0x05, modifiers: 0 } }),
     historyEnabled: !params.has("off"),
+    // ?recordings previews entries with audio.
+    historyAudio: params.has("recordings"),
     insightsEnabled: !params.has("off"),
     vocabulary: [
       { id: "a", phrase: "mac island", replacement: "Nano", kind: "vocabulary", isEnabled: true },
@@ -106,7 +110,7 @@ const state: UiState = {
   news: "0.4",
   // ?update previews the banner with notes as GitHub sends them.
   update: params.has("update")
-    ? { version: "0.4.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.4.0/Quill-Setup.exe)" }
+    ? { version: "0.5.0", current: pkg.version, notes: "## [Download Quill-Setup.exe for Windows](https://github.com/valenxi0/Quill/releases/download/v0.5.0/Quill-Setup.exe)" }
     : null,
   updating: false,
   updateError: null,
@@ -172,6 +176,25 @@ const said: [exe: string, name: string, text: string][] = [
   ["slack.exe", "Slack", "The new build is up. Can you try it before lunch?"],
 ];
 
+function silence(seconds: number) {
+  const bytes = seconds * 32000;
+  const wav = new DataView(new ArrayBuffer(44 + bytes));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  wav.setUint32(4, 36 + bytes, true);
+  text(8, "WAVEfmt ");
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, 16000, true);
+  wav.setUint32(28, 32000, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  text(36, "data");
+  wav.setUint32(40, bytes, true);
+  return wav.buffer;
+}
+
 export async function installDevMock() {
   const wallpaper = params.get("wallpaper");
   if (wallpaper !== null) {
@@ -211,8 +234,11 @@ export async function installDevMock() {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         return history
           .filter((e) => words.every((w) => [e.text, e.raw, e.appName].join(" ").toLowerCase().includes(w)))
-          .slice(0, Math.min(limit, 200));
+          .slice(0, Math.min(limit, 200))
+          .map((e) => ({ ...e, hasRecording: state.settings.voiceDictation.historyAudio }));
       }
+      case "count_recordings": return state.settings.voiceDictation.historyAudio ? history.length : 0;
+      case "get_recording": return silence(3);
       case "count_expiring_history": {
         const days = { day: 1, week: 7, month: 30 }[(args as { keep: "day" | "week" | "month" }).keep];
         return history.filter((e) => Date.now() - Date.parse(e.createdAt) >= days * 86_400_000).length;
@@ -221,7 +247,11 @@ export async function installDevMock() {
       case "animations_enabled": return !params.has("reduced");
       case "pill_style": return state.settings.voiceDictation.pillStyle;
       case "gpu_fallback": return params.has("gpucrash");
-      case "parse_vocabulary_list": return [];
+      case "parse_vocabulary_list":
+        return (args as { text: string }).text.split(/[\n,]/).filter((l) => l.trim()).map((l) => {
+          const [phrase = "", written = phrase] = l.split(/→|->/).map((s) => s.trim());
+          return { id: crypto.randomUUID(), phrase, replacement: written, kind: "vocabulary", isEnabled: true, appExe: null };
+        });
       case "test_vocabulary_entry": return "";
       case "redo_history": return { text: "Could we move the meeting to Thursday afternoon?", cleanupNote: "Kept some of your words: cleanup dropped a \"not\"." };
       default: return null;

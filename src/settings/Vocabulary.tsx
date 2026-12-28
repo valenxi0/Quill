@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import { Ear, Lightbulb, PencilSimple, Plus, TextAa } from "@phosphor-icons/react";
-import { api, type CorrectionPair, type EntryKind, type KnownApp, type VocabEntry } from "../lib/api";
+import { api, type CorrectionPair, type KnownApp, type VocabEntry } from "../lib/api";
 import type { Ctx } from "./App";
 import { AppScope, isAppName, scopeName, useKnownApps } from "./AppScope";
 import { Group, toggle, type Setting } from "./setting";
 import { selectedEngine } from "./SpeechModel";
-import { Button, Capsule, Card, IconButton, Picker, ROW, Row, RowField, Segmented, Sheet, Switch, TextField, ToggleRow, TrashButton } from "./ui";
+import { Button, Capsule, Card, IconButton, Picker, Row, Sheet, Switch, TextField, ToggleRow, TrashButton } from "./ui";
+import { newWord, withWords, wordsOf, WordsSheet, type Word } from "./WordsSheet";
 
-const newEntry = (entry: Partial<VocabEntry> = {}): VocabEntry => ({
+const newSnippet = (): VocabEntry => ({
   id: crypto.randomUUID(),
   phrase: "",
   replacement: "",
-  kind: "vocabulary",
+  kind: "snippet",
   isEnabled: true,
   appExe: null,
-  ...entry,
 });
 
 function saveEntry(ctx: Ctx, entry: VocabEntry) {
@@ -23,56 +23,38 @@ function saveEntry(ctx: Ctx, entry: VocabEntry) {
   ctx.saveVd({ vocabulary: known ? vocabulary.map((e) => (e.id === entry.id ? entry : e)) : [entry, ...vocabulary] });
 }
 
+const saveWords = (ctx: Ctx, words: Word[]) => ctx.saveVd({ vocabulary: withWords(ctx.state.settings.voiceDictation.vocabulary, words) });
+
 const addWord: Setting = {
   label: "Add a word or phrase",
-  words: "vocabulary dictionary snippet spelling name paste list import expand",
+  words: "vocabulary dictionary snippet spelling name paste list import expand misheard",
   Row: ({ ctx, label }) => {
-    const [draft, setDraft] = useState<VocabEntry | null>(null);
-    const [sheet, setSheet] = useState<"entry" | "list" | null>(null);
-    const done = () => {
-      setDraft(null);
-      setSheet(null);
-    };
-    const save = (entry: VocabEntry) => {
-      saveEntry(ctx, entry);
-      done();
-    };
-    const complete = draft && draft.phrase.trim() !== "" && draft.replacement.trim() !== "";
+    const [sheet, setSheet] = useState<"words" | "snippet" | null>(null);
+    const done = () => setSheet(null);
     return (
       <>
-        {draft && sheet === null ? (
-          <form
-            data-row
-            className={ROW}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (complete) save(draft);
-            }}
-            onKeyDown={(e) => e.key === "Escape" && done()}
-          >
-            <RowField label="When you say" autoFocus value={draft.phrase} onChange={(phrase) => setDraft({ ...draft, phrase })} />
-            <RowField label="Quill writes" value={draft.replacement} onChange={(replacement) => setDraft({ ...draft, replacement })} />
-            <Button kind="plain" title="Snippets, one app only, and a test" onClick={() => setSheet("entry")}>
-              More…
-            </Button>
-            <Button kind="primary" type="submit" disabled={!complete}>
-              Save
-            </Button>
-          </form>
-        ) : (
-          <Row icon={Plus} label={label}>
-            <Button kind="plain" onClick={() => setSheet("list")}>
-              Paste a list
-            </Button>
-            <Button onClick={() => setDraft(newEntry())}>Add</Button>
-          </Row>
-        )}
-        {draft && sheet === "entry" && <EntrySheet entry={draft} isNew onClose={done} onSave={save} />}
-        {sheet === "list" && (
-          <PasteListSheet
+        <Row icon={Plus} label={label} detail="Names Quill gets wrong, and how to write them.">
+          <Button kind="plain" title="A short phrase that types a longer text" onClick={() => setSheet("snippet")}>
+            New snippet
+          </Button>
+          <Button onClick={() => setSheet("words")}>Add</Button>
+        </Row>
+        {sheet === "words" && (
+          <WordsSheet
             onClose={done}
-            onImport={(entries) => {
-              ctx.saveVd({ vocabulary: [...entries, ...ctx.state.settings.voiceDictation.vocabulary] });
+            onSave={(words) => {
+              saveWords(ctx, words);
+              done();
+            }}
+          />
+        )}
+        {sheet === "snippet" && (
+          <SnippetSheet
+            entry={newSnippet()}
+            isNew
+            onClose={done}
+            onSave={(entry) => {
+              saveEntry(ctx, entry);
               done();
             }}
           />
@@ -97,12 +79,11 @@ function SuggestionRow({ ctx, pair, apps }: { ctx: Ctx; pair: CorrectionPair; ap
         <Button onClick={() => setEditing(true)}>Add it</Button>
       </Row>
       {editing && (
-        <EntrySheet
-          entry={newEntry({ phrase: pair.from, replacement: pair.to, appExe })}
-          isNew
+        <WordsSheet
+          word={newWord({ written: pair.to, heard: [pair.from], appExe })}
           onClose={() => setEditing(false)}
-          onSave={(entry) => {
-            saveEntry(ctx, entry);
+          onSave={(words) => {
+            saveWords(ctx, words);
             dismiss();
             setEditing(false);
           }}
@@ -112,7 +93,48 @@ function SuggestionRow({ ctx, pair, apps }: { ctx: Ctx; pair: CorrectionPair; ap
   );
 }
 
-function EntryRow({ ctx, entry, apps }: { ctx: Ctx; entry: VocabEntry; apps: KnownApp[] }) {
+function WordRow({ ctx, word, apps }: { ctx: Ctx; word: Word; apps: KnownApp[] }) {
+  const [editing, setEditing] = useState(false);
+  const { vocabulary } = ctx.state.settings.voiceDictation;
+  const { written, heard, ids } = word;
+  const used = ids.reduce((sum, id) => sum + (ctx.state.dictionaryHits[id] ?? 0), 0);
+  return (
+    <>
+      <Row
+        icon={TextAa}
+        label={
+          <span className="flex items-center gap-2">
+            <span className="truncate">{written}</span>
+            {word.appExe && <Capsule>{scopeName(word.appExe, apps)}</Capsule>}
+          </span>
+        }
+        detail={`${heard.length > 0 ? `When it hears ${heard.join(", ")}` : "Spelling only"}${used > 0 ? `. Used ${times(used)}` : ""}`}
+      >
+        <span className="flex">
+          <IconButton label={`Edit ${written}`} icon={PencilSimple} onClick={() => setEditing(true)} />
+          <TrashButton label={`Remove ${written}`} onClick={() => ctx.saveVd({ vocabulary: vocabulary.filter((e) => !ids.includes(e.id)) })} />
+        </span>
+        <Switch
+          label={`Use ${written}`}
+          checked={word.isEnabled}
+          onChange={(isEnabled) => ctx.saveVd({ vocabulary: vocabulary.map((e) => (ids.includes(e.id) ? { ...e, isEnabled } : e)) })}
+        />
+      </Row>
+      {editing && (
+        <WordsSheet
+          word={word}
+          onClose={() => setEditing(false)}
+          onSave={(words) => {
+            saveWords(ctx, words);
+            setEditing(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function SnippetRow({ ctx, entry, apps }: { ctx: Ctx; entry: VocabEntry; apps: KnownApp[] }) {
   const [editing, setEditing] = useState(false);
   const written = entry.replacement.replace(/\s*\n\s*/g, " ");
   const used = ctx.state.dictionaryHits[entry.id] ?? 0;
@@ -123,7 +145,7 @@ function EntryRow({ ctx, entry, apps }: { ctx: Ctx; entry: VocabEntry; apps: Kno
         label={
           <span className="flex items-center gap-2">
             <span className="truncate">{written}</span>
-            {entry.kind === "snippet" && <Capsule>Snippet</Capsule>}
+            <Capsule>Snippet</Capsule>
             {entry.appExe && <Capsule>{scopeName(entry.appExe, apps)}</Capsule>}
           </span>
         }
@@ -139,7 +161,7 @@ function EntryRow({ ctx, entry, apps }: { ctx: Ctx; entry: VocabEntry; apps: Kno
         <Switch label={`Use ${written}`} checked={entry.isEnabled} onChange={(isEnabled) => saveEntry(ctx, { ...entry, isEnabled })} />
       </Row>
       {editing && (
-        <EntrySheet
+        <SnippetSheet
           entry={entry}
           onClose={() => setEditing(false)}
           onSave={(next) => {
@@ -193,7 +215,7 @@ const listen: Setting = {
       <ToggleRow
         icon={Ear}
         label={label}
-        detail="Experimental. Hears up to 26 of your words better, but can miss others after a long pause."
+        detail="Hears every dictation a second time for up to 26 of your words. Uses more memory."
         warning={on && ctx.state.status.hotwordsUnavailable && "Not available on this PC."}
         checked={on}
         onChange={(vocabularyBoost) => ctx.saveVd({ vocabularyBoost })}
@@ -237,8 +259,11 @@ export function Vocabulary({ ctx }: { ctx: Ctx }) {
       )}
       {shown.length > 0 && (
         <Card>
-          {shown.map((entry) => (
-            <EntryRow key={entry.id} ctx={ctx} entry={entry} apps={apps} />
+          {wordsOf(shown).map((word) => (
+            <WordRow key={word.ids[0]} ctx={ctx} word={word} apps={apps} />
+          ))}
+          {shown.filter((e) => e.kind === "snippet").map((entry) => (
+            <SnippetRow key={entry.id} ctx={ctx} entry={entry} apps={apps} />
           ))}
         </Card>
       )}
@@ -247,7 +272,7 @@ export function Vocabulary({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function EntrySheet({ entry, isNew, onClose, onSave }: { entry: VocabEntry; isNew?: boolean; onClose: () => void; onSave: (e: VocabEntry) => void }) {
+function SnippetSheet({ entry, isNew, onClose, onSave }: { entry: VocabEntry; isNew?: boolean; onClose: () => void; onSave: (e: VocabEntry) => void }) {
   const [draft, setDraft] = useState(entry);
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState("");
@@ -261,10 +286,9 @@ function EntrySheet({ entry, isNew, onClose, onSave }: { entry: VocabEntry; isNe
     };
   }, [draft, sample]);
   const valid = draft.phrase.trim() !== "" && draft.replacement.trim() !== "" && (draft.appExe == null || isAppName(draft.appExe));
-  const snippet = draft.kind === "snippet";
   return (
     <Sheet
-      title={isNew ? "New word or phrase" : "Edit"}
+      title={isNew ? "New snippet" : "Edit snippet"}
       onClose={onClose}
       footer={
         <>
@@ -275,73 +299,17 @@ function EntrySheet({ entry, isNew, onClose, onSave }: { entry: VocabEntry; isNe
         </>
       }
     >
-      <div className="mb-3">
-        <Segmented<EntryKind>
-          label="Kind"
-          value={draft.kind}
-          onChange={(kind) => setDraft({ ...draft, kind })}
-          options={[
-            { value: "vocabulary", label: "Word" },
-            { value: "snippet", label: "Snippet" },
-          ]}
-        />
-      </div>
-      <TextField label="When you say" value={draft.phrase} onChange={(phrase) => setDraft({ ...draft, phrase })} placeholder={snippet ? "my sign off" : "mac island"} />
+      <TextField label="When you say" value={draft.phrase} onChange={(phrase) => setDraft({ ...draft, phrase })} placeholder="my sign off" />
       <TextField
         label="Quill writes"
         value={draft.replacement}
         onChange={(replacement) => setDraft({ ...draft, replacement })}
-        placeholder={snippet ? "Best,\nAlex" : "Nano"}
-        multiline={snippet}
+        placeholder={"Best,\nAlex"}
+        multiline
       />
       <AppScope value={draft.appExe ?? null} onChange={(appExe) => setDraft({ ...draft, appExe })} />
       <TextField label="Try it" value={sample} onChange={setSample} placeholder={`A sentence with "${draft.phrase || "the phrase"}"`} />
       {preview && <p className="selectable mb-1 rounded-[7px] bg-accent-soft px-2.5 py-1.5 whitespace-pre-wrap">{preview}</p>}
-    </Sheet>
-  );
-}
-
-function PasteListSheet({ onClose, onImport }: { onClose: () => void; onImport: (e: VocabEntry[]) => void }) {
-  const [text, setText] = useState("");
-  const [parsed, setParsed] = useState<VocabEntry[]>([]);
-  const [appExe, setAppExe] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    setParsed([]);
-    api.parseVocabularyList(text, appExe).then((entries) => {
-      if (current) setParsed(entries);
-    });
-    return () => {
-      current = false;
-    };
-  }, [text, appExe]);
-  return (
-    <Sheet
-      title="Paste a list"
-      width={500}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" disabled={parsed.length === 0 || (appExe != null && !isAppName(appExe))} onClick={() => onImport(parsed)}>
-            Add {parsed.length} {parsed.length === 1 ? "word" : "words"}
-          </Button>
-        </>
-      }
-    >
-      <p className="mb-2 text-text-2">
-        One per line, or separated by commas. Write <code className="font-mono text-[13px]">spoken → written</code> to choose the spelling. Duplicates are
-        skipped.
-      </p>
-      <TextField label="Words" value={text} onChange={setText} multiline mono placeholder={"Kubernetes, Tauri\nmac island → Nano"} />
-      <AppScope value={appExe} onChange={setAppExe} />
-      {parsed.length > 0 && (
-        <div className="mb-1 max-h-[140px] overflow-auto rounded-[7px] bg-fill px-2.5 py-1.5 text-[13px]">
-          {parsed.map((e) => (
-            <div key={e.id}>{e.phrase === e.replacement ? e.phrase : `${e.phrase} → ${e.replacement}`}</div>
-          ))}
-        </div>
-      )}
     </Sheet>
   );
 }

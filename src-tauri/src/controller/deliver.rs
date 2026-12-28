@@ -64,7 +64,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn deliver(self: &Arc<Self>, cfg: &SessionConfig, result: SegmentResult, mut metrics: Metrics, stopped: Instant, rms: f32) {
+    pub(super) fn deliver(self: &Arc<Self>, cfg: &SessionConfig, result: SegmentResult, samples: &[f32], mut metrics: Metrics, stopped: Instant, rms: f32) {
         if !self.is_current(cfg.generation) {
             return;
         }
@@ -162,7 +162,7 @@ impl Controller {
             // Cancelled during delivery: nothing is recorded or learned.
             return;
         }
-        self.record(cfg, std::slice::from_ref(&result), &raw, &text, metrics, release_to_paste, pasted);
+        self.record(cfg, std::slice::from_ref(&result), &raw, &text, samples, metrics, release_to_paste, pasted);
         self.shell.state_changed();
     }
 

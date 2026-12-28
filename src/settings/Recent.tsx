@@ -1,5 +1,5 @@
-import { useEffect, useState, type MouseEvent } from "react";
-import { CaretDown, ClockCounterClockwise, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { CaretDown, ClockCounterClockwise, MagnifyingGlass, Play, Stop, X } from "@phosphor-icons/react";
 import { api, on, type CleanupLevel, type HistoryEntry, type KnownApp, type Redone } from "../lib/api";
 import { shortWhen } from "../lib/format";
 import type { Ctx } from "./App";
@@ -14,7 +14,7 @@ const MOST = 200;
 
 export function Recent({ ctx }: { ctx: Ctx }) {
   const { settings, historyCount } = ctx.state;
-  const { historyEnabled, historyRetention } = settings.voiceDictation;
+  const { historyEnabled, historyRetention, historyAudio } = settings.voiceDictation;
   const apps = useKnownApps();
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [query, setQuery] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function Recent({ ctx }: { ctx: Ctx }) {
       live = false;
       listening.then((stop) => stop());
     };
-  }, [historyEnabled, historyCount, historyRetention, words, shown]);
+  }, [historyEnabled, historyCount, historyRetention, historyAudio, words, shown]);
 
   if (!historyEnabled) {
     return (
@@ -85,7 +85,7 @@ export function Recent({ ctx }: { ctx: Ctx }) {
       )}
       {clearing && (
         <Confirm title="Clear history?" action="Clear" onClose={() => setClearing(false)} onConfirm={() => api.clearHistory()}>
-          {historyCount === 1 ? "The 1 transcript" : `All ${historyCount} transcripts`} Quill kept will be deleted.
+          {historyCount === 1 ? "The 1 transcript" : `All ${historyCount} transcripts`} Quill kept will be deleted{historyAudio && ", with their recordings"}.
         </Confirm>
       )}
     </>
@@ -125,8 +125,50 @@ function EntryRow({ entry, apps }: { entry: HistoryEntry; apps: KnownApp[] }) {
   );
 }
 
+let stopPlaying: (() => void) | undefined;
+
+function Player({ id, seconds, onError }: { id: string; seconds: number; onError: (error?: string) => void }) {
+  const [playing, setPlaying] = useState(false);
+  const stop = useRef<() => void>(undefined);
+  useEffect(() => () => stop.current?.(), []);
+  const play = async () => {
+    stopPlaying?.();
+    onError(undefined);
+    let url = "";
+    const audio = new Audio();
+    const end = () => {
+      audio.pause();
+      URL.revokeObjectURL(url);
+      if (stop.current === end) stop.current = undefined;
+      if (stopPlaying === end) stopPlaying = undefined;
+      setPlaying(false);
+    };
+    stop.current = stopPlaying = end;
+    setPlaying(true);
+    try {
+      const wav = await api.getRecording(id);
+      if (stop.current !== end) return;
+      audio.src = url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+      audio.onended = end;
+      await audio.play();
+    } catch (e) {
+      if (stop.current !== end) return;
+      end();
+      onError(typeof e === "string" ? e : "This recording can't be played.");
+    }
+  };
+  const length = `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+  return (
+    <Button kind="plain" onClick={playing ? () => stop.current?.() : play}>
+      {playing ? <Stop size={13} weight="fill" /> : <Play size={13} weight="fill" />}
+      {playing ? "Stop" : "Play"} <span className="tabular-nums">{length}</span>
+    </Button>
+  );
+}
+
 function Details({ entry }: { entry: HistoryEntry }) {
   const [redo, setRedo] = useState<{ level: CleanupLevel; done?: Redone; error?: string } | null>(null);
+  const [playError, setPlayError] = useState<string>();
   const heard = entry.raw.trim();
   const redoAs = (level: CleanupLevel) => {
     setRedo({ level });
@@ -147,6 +189,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
       <div className="flex min-h-[30px] items-center gap-2">
         <span>{entry.appName}</span>
         {style && <Capsule>{style}</Capsule>}
+        {entry.hasRecording && <Player id={entry.id} seconds={entry.secondsSpoken} onError={setPlayError} />}
         {heard && (
           <span className="ml-auto text-text">
             <Picker<CleanupLevel | "">
@@ -158,6 +201,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
           </span>
         )}
       </div>
+      {playError && <Warning>{playError}</Warning>}
       {redo && (
         <div className="rounded-[8px] bg-accent-soft px-3 py-2" aria-live="polite">
           {redo.error ? (

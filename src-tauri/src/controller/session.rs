@@ -177,6 +177,8 @@ impl Controller {
             layout_cues: vd.layout_cues,
             context,
             writes_numbers: vd.writes_numbers,
+            // A Sketch is cleaned mark by mark, often mid-sentence.
+            lowercase_casual: vd.lowercase_casual || sketch.is_some(),
             vocabulary,
             knows_word: Some(spelling::is_word),
         };
@@ -212,6 +214,7 @@ impl Controller {
             level: quill_core::context::effective_level(level, context),
             target,
             history_at_start: vd.history_enabled,
+            recordings_at_start: vd.keeps_recordings(),
             spoken_enter: vd.spoken_enter,
             splits_terminal_pastes: vd.splits_terminal_pastes,
             protected,
@@ -293,12 +296,16 @@ impl Controller {
                     if !s.sketch && last_segment_check.elapsed() >= Duration::from_secs(1) {
                         last_segment_check = Instant::now();
                         let segmenter = &mut s.segmenter;
-                        let piece = rec.with_samples(|samples| segmenter.poll(samples).map(|r| (samples[r.clone()].to_vec(), r)));
-                        if let Some((piece, range)) = piece {
+                        let vad = s.vad.as_ref();
+                        let job = rec.with_samples(|samples| {
+                            let range = segmenter.poll(samples)?;
                             // A stretch with no speech is never recognized.
-                            if s.vad.as_ref().is_none_or(|v| v.map.has_speech(&range)) {
-                                let _ = s.worker.send(Job::Segment(piece));
-                            }
+                            let has_speech = vad.is_none_or(|v| v.map.has_speech(&range));
+                            let piece = segmenter.with_context(range, has_speech)?;
+                            Some(Job::Segment { samples: samples[piece.from..piece.end].to_vec(), piece })
+                        });
+                        if let Some(job) = job {
+                            let _ = s.worker.send(job);
                         }
                     }
                     me.poll_preview(generation, s);
@@ -339,10 +346,12 @@ impl Controller {
             return;
         }
         self.advance(s.generation, Phase::Recording, Phase::Transcribing);
-        if let Some(range) = s.segmenter.last_piece(&samples, speech.as_ref()) {
-            let _ = s.worker.send(Job::Segment(samples[range].to_vec()));
+        let last = s.segmenter.last_piece(&samples, speech.as_ref());
+        if let Some(piece) = last.and_then(|range| s.segmenter.last_with_context(range)) {
+            let _ = s.worker.send(Job::Segment { samples: samples[piece.from..piece.end].to_vec(), piece });
         }
-        let _ = s.worker.send(Job::Finish { stopped, stop: stopped.elapsed(), audio_seconds, rms_dbfs: rms_dbfs(&samples) });
+        let rms_dbfs = rms_dbfs(&samples);
+        let _ = s.worker.send(Job::Finish { samples, stopped, stop: stopped.elapsed(), audio_seconds, rms_dbfs });
     }
 
     pub fn discard(self: &Arc<Self>) {

@@ -89,6 +89,7 @@ fn real_model_cleanup_eval() {
             context: if f.context == "email" { AppContext::Email } else { AppContext::General },
             writes_numbers: true,
             vocabulary: vec![],
+            lowercase_casual: false,
             knows_word: None,
         };
         let start = Instant::now();

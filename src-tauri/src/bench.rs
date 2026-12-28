@@ -240,6 +240,7 @@ pub fn run(only: Option<Vec<String>>) -> Result<(), String> {
             context: AppContext::General,
             writes_numbers: true,
             vocabulary: vec![],
+            lowercase_casual: false,
             knows_word: None,
         };
         let mut clip_results = Vec::new();

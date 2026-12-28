@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,10 +12,10 @@ use quill_core::state::Phase;
 use quill_core::text::finish::join_seams;
 use quill_core::text::vocabulary::for_app;
 
-use crate::engines::{Access, EngineCleaner, TranscribeRequest};
+use crate::engines::{carry_on, Access, EngineCleaner, TranscribeRequest, Transcript};
 use crate::platform::spelling;
 
-use super::{Controller, Heard, Job, Metrics, SessionConfig};
+use super::{Controller, Job, Metrics, SessionConfig};
 
 impl Controller {
     /// One worker per session processes segments one at a time, in order.
@@ -27,7 +28,7 @@ impl Controller {
                 if !cfg.recipe.vocabulary.is_empty() {
                     spelling::load_for_this_thread();
                 }
-                let mut heard: Vec<Heard> = Vec::new();
+                let mut heard: Vec<Transcript> = Vec::new();
                 let mut metrics = Metrics::default();
                 let mut failure: Option<DictationError> = None;
                 for job in rx {
@@ -35,21 +36,21 @@ impl Controller {
                         return;
                     }
                     match job {
-                        Job::Segment(samples) => {
+                        Job::Segment { samples, piece } => {
                             if failure.is_some() {
                                 continue;
                             }
-                            match me.recognize(&cfg, &samples, &mut metrics) {
-                                Ok(h) => {
+                            let recognize = |r: Range<usize>| me.recognize(&cfg, &samples[r.start - piece.from..r.end - piece.from], &mut metrics);
+                            match carry_on(&mut heard, &piece, recognize) {
+                                Ok(()) => {
                                     if let Some(c) = &cfg.preview_committed {
-                                        c.lock().push(h.text.clone());
+                                        *c.lock() = heard.iter().map(|h| h.text.clone()).collect();
                                     }
-                                    heard.push(h)
                                 }
                                 Err(e) => failure = Some(e),
                             }
                         }
-                        Job::Finish { stopped, stop, audio_seconds, rms_dbfs } => {
+                        Job::Finish { samples, stopped, stop, audio_seconds, rms_dbfs } => {
                             metrics.audio_seconds = audio_seconds;
                             metrics.stop_ms = ms(stop);
                             metrics.recognized_ms = ms(stopped.elapsed());
@@ -58,7 +59,7 @@ impl Controller {
                                 return;
                             }
                             let result = me.clean(&cfg, &heard, &mut metrics);
-                            me.deliver(&cfg, result, metrics, stopped, rms_dbfs);
+                            me.deliver(&cfg, result, &samples, metrics, stopped, rms_dbfs);
                             return;
                         }
                         Job::Sketch { samples, speech, session, stopped } => {
@@ -74,7 +75,7 @@ impl Controller {
 
     /// Recognize one stretch of audio. Long dictations are recognized in
     /// pieces while they are spoken, cut at pauses.
-    pub(super) fn recognize(self: &Arc<Self>, cfg: &SessionConfig, samples: &[f32], metrics: &mut Metrics) -> Result<Heard, DictationError> {
+    pub(super) fn recognize(self: &Arc<Self>, cfg: &SessionConfig, samples: &[f32], metrics: &mut Metrics) -> Result<Transcript, DictationError> {
         let request = TranscribeRequest { vocabulary_terms: cfg.vocabulary_terms.clone(), language: cfg.language.clone() };
         let start = Instant::now();
         let (result, access) = self
@@ -90,12 +91,12 @@ impl Controller {
         if !self.is_current(cfg.generation) {
             return Err(DictationError::Cancelled);
         }
-        Ok(Heard { text: transcript.text, language: transcript.language })
+        Ok(transcript)
     }
 
     /// Clean what was heard as one text, so a pause the audio was cut at
     /// never ends a sentence the speaker meant to continue.
-    pub(super) fn clean(self: &Arc<Self>, cfg: &SessionConfig, heard: &[Heard], metrics: &mut Metrics) -> SegmentResult {
+    pub(super) fn clean(self: &Arc<Self>, cfg: &SessionConfig, heard: &[Transcript], metrics: &mut Metrics) -> SegmentResult {
         let info = cfg.engine.info();
         let raw = join_seams(&heard.iter().map(|h| h.text.clone()).collect::<Vec<_>>());
         // One language for the whole text only when every piece agrees;
@@ -146,6 +147,7 @@ impl Controller {
             layout_cues: vd.layout_cues,
             context,
             writes_numbers: vd.writes_numbers,
+            lowercase_casual: vd.lowercase_casual,
             vocabulary: for_app(&vd.vocabulary, app_exe),
             knows_word: Some(spelling::is_word),
         };

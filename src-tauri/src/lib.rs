@@ -12,6 +12,7 @@ mod models;
 mod overlay;
 pub mod paths;
 mod platform;
+mod recordings;
 mod settings_window;
 mod shell;
 mod sketch;
@@ -180,6 +181,8 @@ pub fn run() {
             commands::get_history,
             commands::count_expiring_history,
             commands::clear_history,
+            commands::get_recording,
+            commands::count_recordings,
             commands::get_insights,
             commands::get_known_apps,
             commands::reset_insights,
@@ -226,12 +229,14 @@ pub(crate) fn before_exit() {
     engines::gpu::release_on_exit();
 }
 
-/// Purge history on launch and whenever the next record expires.
+/// Purge history and its recordings on launch and whenever the next record
+/// expires.
 fn spawn_history_purge(quill: Arc<Quill>, app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         if app::purge_history(&quill) {
             app::notify(&app);
         }
+        recordings::sweep(&quill.stores);
         let keep = quill.stores.settings.read(|s| s.voice_dictation.history_retention);
         let next = quill.stores.history.read(|h| h.next_expiry(keep));
         let wait = next
