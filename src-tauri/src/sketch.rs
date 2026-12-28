@@ -122,7 +122,7 @@ impl Inner {
         (self.frames.len() >= limit && self.screen_changed).then_some(limit)
     }
 
-    fn mark(&mut self, stroke: Stroke) -> Option<(usize, bool, u64)> {
+    fn mark(&mut self, stroke: Stroke) -> Option<(usize, u64)> {
         if self.limit().is_some() {
             return None;
         }
@@ -136,7 +136,7 @@ impl Inner {
         let frame = &mut self.frames[index];
         frame.strokes.push(stroke);
         frame.shots = self.next_shot;
-        Some((index, frame.strokes.len() == 1, frame.shots))
+        Some((index, frame.shots))
     }
 }
 
@@ -163,8 +163,7 @@ pub struct Capture {
 }
 
 impl Session {
-    /// Shows the ink and the bar on `monitor` and starts watching the mouse
-    /// and the screen. `clock` is the recording's sample count.
+    /// Starts watching the mouse and the screen. `clock` is the recording's sample count.
     pub fn start(
         shell: Arc<dyn Shell>,
         monitor: Monitor,
@@ -188,7 +187,7 @@ impl Session {
             clock: Box::new(clock),
             started: Instant::now(),
             start_sample,
-            view: Mutex::new(view.clone()),
+            view: Mutex::new(view),
             inner: Arc::new(Mutex::new(Inner {
                 screen_changed: true, start_place: screen::front_place(),
                 slots: capacity(monitor.width as usize, monitor.height as usize),
@@ -198,7 +197,6 @@ impl Session {
             stopped: AtomicBool::new(false),
             threads: Mutex::new(Vec::new()),
         });
-        session.shell.sketch_show(&monitor, &view);
 
         let (tx, rx) = channel();
         *session.hook.lock() = Some(MouseHook::install(session.settings.draw_key.modifier(), tx)?);
@@ -208,7 +206,7 @@ impl Session {
         let input = std::thread::Builder::new().name("quill-sketch-input".into()).spawn(move || {
             const FRAME: Duration = Duration::from_millis(8);
             let mut flushed = Instant::now();
-            loop {
+            while !me.stopped.load(SeqCst) {
                 match rx.recv_timeout(FRAME.saturating_sub(flushed.elapsed())) {
                     Ok(event) => me.handle(event),
                     Err(RecvTimeoutError::Timeout) => {}
@@ -234,6 +232,17 @@ impl Session {
             session.threads.lock().push(first);
         }
         Ok(session)
+    }
+
+    pub fn show(&self) {
+        if self.stopped.load(SeqCst) {
+            return;
+        }
+        self.shell.sketch_show(&self.monitor, &self.view());
+        // Window creation can race a stop. Startup still excludes a new session.
+        if self.stopped.load(SeqCst) {
+            self.shell.sketch_hide();
+        }
     }
 
     pub fn view(&self) -> SketchView {
@@ -316,6 +325,9 @@ impl Session {
     }
 
     fn handle(self: &Arc<Self>, event: MouseEvent) {
+        if self.stopped.load(SeqCst) {
+            return;
+        }
         let (pen_on, pen_down, drawing) = {
             let i = self.inner.lock();
             (i.pen_on, i.pen_down, !i.drawing.is_empty())
@@ -390,12 +402,16 @@ impl Session {
     }
 
     fn flush_live(&self) {
-        let mut inner = self.inner.lock();
-        if inner.sent < inner.drawing.len() {
+        let points = {
+            let mut inner = self.inner.lock();
+            if self.stopped.load(SeqCst) || inner.sent >= inner.drawing.len() {
+                return;
+            }
             let points = self.css(&inner.drawing[inner.sent..]);
             inner.sent = inner.drawing.len();
-            self.shell.sketch_live(&points);
-        }
+            points
+        };
+        self.shell.sketch_live(&points);
     }
 
     fn end_drawing(&self) {
@@ -416,7 +432,7 @@ impl Session {
         let middle = points[points.len() / 2];
         let css = self.css(&points);
         let result = self.inner.lock().mark(Stroke { points, start_sample: start });
-        let Some((index, first, shots)) = result else {
+        let Some((index, shots)) = result else {
             self.publish();
             return;
         };
@@ -431,11 +447,13 @@ impl Session {
             let gate = self.capture_lock.clone();
             move || {
                 let _guard = gate.lock();
-                if inner.lock().frames.get(index).is_none_or(|f| f.shots != shots) {
-                    return;
-                }
+                let need_place = {
+                    let inner = inner.lock();
+                    let Some(frame) = inner.frames.get(index).filter(|f| f.shots == shots) else { return };
+                    frame.place.app.is_none()
+                };
                 let image = screen::capture(&monitor).map(Arc::new);
-                let place = first.then(|| screen::window_at(mx, my));
+                let place = need_place.then(|| screen::window_at(mx, my));
                 let mut inner = inner.lock();
                 if let Some(frame) = inner.frames.get_mut(index).filter(|f| f.shots == shots) {
                     if let Some(place) = place {
@@ -516,15 +534,21 @@ impl Session {
     }
 
     fn stop(&self) {
+        if self.stop_input() {
+            self.shell.sketch_hide();
+        }
+    }
+
+    fn stop_input(&self) -> bool {
         if self.stopped.swap(true, SeqCst) {
-            return;
+            return false;
         }
         // Dropping the hook closes the input channel.
         self.hook.lock().take();
         for thread in self.threads.lock().iter() {
             thread.thread().unpark();
         }
-        self.shell.sketch_hide();
+        true
     }
 
     fn track(&self, shot: std::thread::JoinHandle<()>) {
@@ -569,14 +593,18 @@ impl Session {
 
     /// Stop input immediately, even if the speech worker is still busy.
     pub fn freeze(&self) -> Option<Arc<Image>> {
+        if !self.stop_input() {
+            return None;
+        }
         self.end_drawing();
         let fallback = {
             let inner = self.inner.lock();
             inner.frames.iter().any(|f| f.image.is_none())
                 || (self.settings.capture == SketchCapture::Automatic && inner.frames.is_empty() && inner.candidates.is_empty())
         };
+        // Keep the pill excluded from capture through the last screenshot.
         let now = fallback.then(|| screen::capture(&self.monitor)).flatten().map(Arc::new);
-        self.stop();
+        self.shell.sketch_hide();
         now
     }
 
@@ -670,13 +698,13 @@ mod tests {
             inner.screen_changed = true;
             assert_eq!(inner.mark(stroke(i)).unwrap().0, i);
         }
-        let (_, _, last) = inner.mark(stroke(40)).unwrap();
+        let (_, last) = inner.mark(stroke(40)).unwrap();
         inner.screen_changed = true;
         assert_eq!(inner.limit(), Some(MAXIMUM_FRAMES));
         assert!(inner.mark(stroke(50)).is_none());
         assert_eq!(inner.frames.last().unwrap().shots, last);
         inner.frames.pop();
-        let (_, _, next) = inner.mark(stroke(60)).unwrap();
+        let (_, next) = inner.mark(stroke(60)).unwrap();
         assert!(next > last, "an undone shot cannot replace a new one");
     }
 }

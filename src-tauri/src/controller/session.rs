@@ -230,6 +230,10 @@ impl Controller {
             protected,
             preview_committed: preview.as_ref().map(|p| p.committed.clone()),
         };
+        let cancelled = || !self.is_current(generation) || self.starting.lock().as_ref().is_none_or(|s| s.cancelled);
+        if cancelled() {
+            return;
+        }
         let worker = self.spawn_worker(config);
         let clock = recording.sample_clock();
         let sketch = if let Some(monitor) = sketch {
@@ -244,16 +248,22 @@ impl Controller {
         } else {
             None
         };
+        if cancelled() {
+            if let Some(sketch) = sketch {
+                sketch.cancel();
+            }
+            return;
+        }
         let session = Session {
             generation,
-            sketch,
+            sketch: sketch.clone(),
             recording: Some(recording),
             segmenter: EarlySegmenter::default(),
             worker,
             vad: None,
             preview,
             _other_audio: crate::platform::other_audio::hold(generation, vd.other_audio, vd.lower_to_percent),
-            _mute_key: vd.mute_key.then(crate::platform::mute_key::hold),
+            _mute_key: (vd.mute_key && !cancelled()).then(crate::platform::mute_key::hold),
         };
 
         // Publish both handles together. Cancel can run while hooks are being installed.
@@ -276,6 +286,11 @@ impl Controller {
         if self.starting.lock().as_ref().is_some_and(|start| start.finish) {
             self.stop();
             return;
+        }
+
+        // Newly created windows immediately request sketch_state.
+        if let Some(sketch) = sketch {
+            sketch.show();
         }
 
         // Warm the engine so the load overlaps the speech. A failure is kept
@@ -411,23 +426,19 @@ impl Controller {
     }
 
     pub fn discard(self: &Arc<Self>) {
-        if self.session.lock().as_ref().is_none_or(|s| s.sketch.is_some()) {
-            return;
-        }
-        let discarded = self.transition(|v| {
-            if v.phase != Phase::Recording {
+        let mut detached = None;
+        self.transition(|v| {
+            let mut slot = self.session.lock();
+            if v.phase != Phase::Recording || slot.as_ref().is_none_or(|s| s.sketch.is_some()) {
                 return false;
             }
+            detached = slot.take();
             self.generation.fetch_add(1, SeqCst);
             self.outcome_seq.fetch_add(1, SeqCst);
             *v = DictationView::default();
             true
         });
-        if discarded {
-            if let Some(s) = self.session.lock().take() {
-                drop(s.recording);
-            }
-        }
+        drop(detached);
     }
 
     pub fn cancel(self: &Arc<Self>) {

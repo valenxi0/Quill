@@ -77,10 +77,8 @@ fn batch_paste(write: impl FnOnce() -> Option<u32>, send: impl FnOnce(u32) -> bo
 impl Controller {
     /// The Sketch shortcut: start a Sketch, or finish the one running.
     pub fn sketch(self: &Arc<Self>) {
-        if self.active_sketch().is_some() {
-            if self.phase() == Phase::Recording {
-                self.stop();
-            }
+        if self.sketch_running() {
+            self.stop();
             return;
         }
         if !self.stores.settings.read(|s| s.sketch.enabled) || self.phase().is_busy() {
@@ -92,24 +90,26 @@ impl Controller {
 
     /// The Sketch bar's buttons and Ctrl+Z.
     pub fn sketch_action(self: &Arc<Self>, action: &str) {
-        let Some(session) = self.active_sketch() else {
-            // The bar can be shown while its input hooks are still starting.
-            if self.starting.lock().as_ref().is_some_and(|start| start.sketch) {
-                match action {
-                    "cancel" => self.cancel(),
-                    "finish" => self.stop(),
-                    _ => {}
+        match action {
+            "cancel" if self.sketch_running() => self.cancel(),
+            "finish" if self.sketch_running() => self.stop(),
+            "pen" | "undo" => {
+                if let Some(session) = self.active_sketch() {
+                    if action == "pen" { session.toggle_pen() } else { session.undo() }
                 }
             }
-            return;
-        };
-        match action {
-            "pen" => session.toggle_pen(),
-            "undo" => session.undo(),
-            "cancel" => self.cancel(),
-            "finish" if self.phase() == Phase::Recording => self.stop(),
             _ => {}
         }
+    }
+
+    // Keep the session locked until we check startup. Otherwise publication
+    // could land between the two checks and swallow a finish or cancel.
+    fn sketch_running(&self) -> bool {
+        let slot = self.session.lock();
+        slot.as_ref().map_or_else(
+            || self.starting.lock().as_ref().is_some_and(|s| s.sketch && !s.cancelled),
+            |s| s.sketch.is_some(),
+        )
     }
 
     pub fn sketch_view(&self) -> Option<crate::sketch::SketchView> {
